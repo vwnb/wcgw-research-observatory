@@ -1,0 +1,16 @@
+{
+  "name": "research-observatory-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline local MCP server for research observatory CRUD, stale consolidation, deterministic thread maps, and publish gating.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "check": "node --check server.mjs && node --check lib/util.mjs && node --check lib/derive-map.mjs && node --check lib/publish-gate.mjs && node --check lib/observatory.mjs && node --check lib/tools.mjs && node --check scripts/derive-map.mjs && npm test"
+  },
+  "dependencies": {}
+}
