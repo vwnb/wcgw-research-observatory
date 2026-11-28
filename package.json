@@ -9,8 +9,9 @@
   },
   "scripts": {
     "start": "node server.mjs",
+    "view": "node scripts/serve-view.mjs",
     "test": "node --test",
-    "check": "node --check server.mjs && node --check lib/util.mjs && node --check lib/derive-map.mjs && node --check lib/publish-gate.mjs && node --check lib/observatory.mjs && node --check lib/tools.mjs && node --check scripts/derive-map.mjs && npm test"
+    "check": "node --check server.mjs && node --check lib/util.mjs && node --check lib/derive-map.mjs && node --check lib/publish-gate.mjs && node --check lib/observatory.mjs && node --check lib/tools.mjs && node --check scripts/derive-map.mjs && node --check scripts/serve-view.mjs && npm test"
   },
   "dependencies": {}
 }

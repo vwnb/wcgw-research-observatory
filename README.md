@@ -23,7 +23,15 @@ All write-capable tools default to `dryRun:true`. A real write requires both `dr
 npm start
 ```
 
-The server speaks JSON-RPC 2.0 over stdio. It reads `./data.js` by default; set `OBSERVATORY_DATA_FILE` to point at a different data file, or pass `file` in tool arguments. Tests use `fixtures/data.js` unless `OBSERVATORY_DATA_FILE` is set.
+The MCP server speaks JSON-RPC 2.0 over stdio. It reads `./data.js` by default; set `OBSERVATORY_DATA_FILE` to point at a different data file, or pass `file` in tool arguments. Tests use `fixtures/data.js` unless `OBSERVATORY_DATA_FILE` is set.
+
+## View
+
+```sh
+npm run view
+```
+
+Serves the bundled dashboard at `http://127.0.0.1:4173/`. The view is bound to loopback only. It exposes `/data.js` from `OBSERVATORY_DATA_FILE`, falling back to `./data.js` and then `fixtures/data.js`. Set `OBSERVATORY_VIEW_PORT` to use another port. The view performs no outbound network calls.
 
 ## Check
 

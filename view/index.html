@@ -1,0 +1,859 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="5">
+<title>WCGW Software research observatory</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #151411;
+    --panel: #1e1c18;
+    --fg: #f2ede3;
+    --muted: #bcb3a6;
+    --line: #3a352e;
+    --accent: #8fc1e3;
+    --done: #f2ede3;
+    --active: #7fbf95;
+    --idle: #e0b45b;
+    --stale: #c08383;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--serif);
+    font-size: 16px;
+    line-height: 1.68;
+    font-variant-numeric: oldstyle-nums proportional-nums;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 34px 32px; }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: end;
+    gap: 20px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 20px;
+  }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 6px; letter-spacing: 0.01em; }
+  h2 { font-size: 16px; margin: 0 0 14px; color: var(--muted); font-weight: 600; letter-spacing: 0.01em; }
+  p { margin: 0 0 12px; }
+  .small { font-size: 13px; color: var(--muted); }
+  .stamp { margin-left: 8px; color: var(--muted); font-size: 12px; font-weight: 400; }
+  time { color: var(--accent); font-family: var(--mono); font-size: 0.92em; font-variant-numeric: lining-nums tabular-nums; }
+  .stamp-wrap { display: inline-flex; gap: 5px; align-items: baseline; }
+  .ago { color: var(--muted); font-size: 0.92em; white-space: nowrap; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); padding: 16px; }
+  .card strong { display: block; font-size: 18px; line-height: 1.35; margin-bottom: 5px; }
+  .metric-detail { display: block; margin-top: 6px; color: var(--muted); }
+  .card.active { border-left: 3px solid var(--active); }
+  .card.idle { border-left: 3px solid var(--idle); }
+  .card.stale { border-left: 3px solid var(--stale); opacity: 0.8; }
+  .card-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .card-head strong { display: flex; align-items: baseline; gap: 6px; }
+  .freshness { font-size: 11px; padding: 2px 6px; border: 1px solid var(--line); color: var(--muted); }
+  .freshness.active { color: var(--active); border-color: var(--active); }
+  .freshness.idle { color: var(--idle); border-color: var(--idle); }
+  .freshness.stale { color: var(--stale); border-color: var(--stale); }
+  .card-when { margin-top: 7px; font-size: 11px; color: var(--muted); }
+  .now { border-left: 3px solid var(--accent); padding-left: 14px; margin: 20px 0; }
+  .now .label { font-size: 12px; color: var(--accent); text-transform: uppercase; }
+  .now .value { font-size: 18px; margin-top: 4px; }
+  section { margin: 24px 0; }
+  ol.timeline { list-style: none; padding: 0; margin: 0; }
+  ol.timeline li { position: relative; border-left: 2px solid var(--line); padding: 0 0 16px 18px; }
+  ol.timeline li::before { content: ""; position: absolute; left: -6px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+  ol.timeline li.done::before { background: var(--done); }
+  ol.timeline li.active::before { background: var(--active); }
+  ol.timeline li.idle::before { background: var(--idle); }
+  ol.timeline li.stale::before { background: var(--stale); }
+  ol.timeline li:last-child { border-left-color: transparent; padding-bottom: 0; }
+  .tag { font-size: 12px; padding: 2px 7px; border: 1px solid var(--line); color: var(--muted); }
+  .tag.done { color: var(--done); border-color: var(--done); }
+  .tag.active { color: var(--active); border-color: var(--active); }
+  .tag.idle { color: var(--idle); border-color: var(--idle); }
+  .tag.stale { color: var(--stale); border-color: var(--stale); }
+  .timeline-more { margin-top: 12px; }
+  .timeline-more summary, .card-more summary, .write-index summary, .gate summary { cursor: pointer; color: var(--accent); font-size: 12px; }
+  .timeline-more[open] summary, .card-more[open] summary, .write-index[open] summary, .gate[open] summary { margin-bottom: 10px; }
+  .card-note { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .card-more { margin-top: 6px; }
+  .card-more-body { margin-top: 6px; }
+  code { color: var(--accent); }
+  a { color: var(--accent); }
+  .map { position: relative; height: 680px; border: 1px solid var(--line); background: var(--panel); overflow: hidden; }
+  .map-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .map-lines line { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .map-lines line.inferred { stroke: var(--stale); stroke-dasharray: 3 4; opacity: 0.55; }
+  .node {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    border: 1px solid var(--line);
+    background: var(--bg);
+    padding: 7px 10px;
+    font-size: 13px;
+    white-space: nowrap;
+    color: inherit;
+    text-decoration: none;
+  }
+  .node.current { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .node.sub { border-style: dashed; }
+  .node.idle { border-color: var(--idle); }
+  .node.active { border-color: var(--active); }
+  .node.current.active { border-color: var(--accent); }
+  .node.stale { border-color: var(--stale); opacity: 0.72; }
+  .node-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--stale); margin-right: 5px; }
+  .node.active .node-dot { background: var(--active); box-shadow: 0 0 7px var(--active); }
+  .node.idle .node-dot { background: var(--idle); box-shadow: 0 0 7px var(--idle); }
+  .node-when { display: block; margin-left: 12px; font-size: 11px; color: var(--muted); }
+  .here { color: var(--accent); font-size: 11px; margin-left: 6px; }
+  .gate { border: 1px solid var(--line); background: var(--panel); padding: 12px; }
+  .write-index { border: 1px solid var(--line); background: var(--panel); padding: 12px; margin-bottom: 12px; }
+  .write-list { list-style: none; padding: 0; margin: 0; }
+  .write-list li { padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .write-list li:last-child { border-bottom: 0; }
+  .write-state { font-size: 11px; padding: 2px 6px; border: 1px solid var(--line); color: var(--muted); }
+  .write-state.sent, .write-state.applied { color: var(--done); border-color: var(--done); }
+  .write-state.prepared, .write-state.draft { color: var(--idle); border-color: var(--idle); }
+  .no-link { color: var(--muted); }
+  .gate-policy { margin-bottom: 12px; }
+  .gate-item { border-top: 1px solid var(--line); padding: 12px 0; }
+  .gate-item:first-child { border-top: 0; padding-top: 0; }
+  .gate-item:last-child { padding-bottom: 0; }
+  .gate-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .gate-status { font-size: 12px; padding: 2px 7px; border: 1px solid var(--line); color: var(--muted); }
+  .gate-status.prepared, .gate-status.draft { color: var(--idle); border-color: var(--idle); }
+  .gate-status.sent { color: var(--done); border-color: var(--done); }
+  .gate-status.applied { color: var(--done); border-color: var(--done); }
+  .gate-payload { margin-top: 6px; word-break: break-all; }
+  .gate-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .tabs-section { border: 1px solid var(--line); background: var(--panel); padding: 12px; }
+  .tab-list { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+  .tab { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; border: 1px solid var(--line); border-bottom: 0; background: var(--bg); color: var(--muted); padding: 7px 11px; font-size: 14px; }
+  .tab.selected { color: var(--fg); border-color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+  .tab:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+  .tab-label { font-weight: 600; }
+  .tab-meta { font-family: var(--mono); font-size: 11px; }
+  .tab-panel[hidden] { display: none; }
+  button { font: inherit; font-size: 13px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); padding: 6px 10px; cursor: pointer; }
+  button.approve { border-color: var(--done); color: var(--done); }
+  button.reject { border-color: var(--stale); color: var(--stale); }
+  button:disabled { cursor: default; opacity: 0.6; }
+  .decision { margin-top: 8px; color: var(--idle); font-size: 12px; }
+  footer { border-top: 1px solid var(--line); margin-top: 28px; padding-top: 14px; }
+  .pause-overlay {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgba(128, 128, 128, 0.55);
+    z-index: 50;
+  }
+  .pause-overlay strong {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    padding: 16px 24px;
+    font-size: 28px;
+    letter-spacing: 0.08em;
+  }
+  .stale-toggle { white-space: nowrap; }
+  .stale-toggle[aria-pressed="true"] { border-color: var(--stale); color: var(--stale); }
+  .hidden-stale { grid-column: 1 / -1; font-size: 12px; color: var(--stale); }
+</style>
+</head>
+<body>
+<main id="root"></main>
+<script>
+const STORAGE_KEY = "activity-observatory-approval-gate-v1";
+const TAB_KEY = "activity-observatory-tabs-v1";
+const STALE_KEY = "activity-observatory-hide-stale-v1";
+const svgTags = new Set(["svg", "line"]);
+function make(tag, attrs, ...children) {
+  const node = svgTags.has(tag)
+    ? document.createElementNS("http://www.w3.org/2000/svg", tag)
+    : document.createElement(tag);
+  Object.entries(attrs || {}).forEach(([key, value]) => {
+    if (value === null || value === undefined || value === false) return;
+    if (key === "className") node.setAttribute("class", value);
+    else if (key === "text") node.textContent = value;
+    else node.setAttribute(key, String(value));
+  });
+  children.flat().forEach(child => {
+    if (child === null || child === undefined) return;
+    node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+  });
+  return node;
+}
+function localStampText(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit"
+  });
+}
+function localTimeText(iso) {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? String(iso) : date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+function agoText(count, unit) {
+  return count + " " + unit + (count === 1 ? "" : "s") + " ago";
+}
+function relativeLabel(iso, nowMs) {
+  if (!iso) return "no timestamp";
+  const updatedMs = Date.parse(iso);
+  if (!Number.isFinite(updatedMs)) return "unknown age";
+  const seconds = Math.max(0, Math.floor(((nowMs === undefined ? Date.now() : nowMs) - updatedMs) / 1000));
+  if (seconds < 60) return agoText(seconds, "second");
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return agoText(minutes, "minute");
+  return agoText(Math.floor(minutes / 60), "hour");
+}
+function agoSpan(iso) {
+  return make("span", { className: "ago", "data-iso": iso, text: relativeLabel(iso) });
+}
+function stamp(iso, display) {
+  const text = iso ? localStampText(iso) : (display || "no timestamp");
+  if (!iso) return make("span", { className: "stamp-wrap", text });
+  return make("span", { className: "stamp-wrap" },
+    make("time", { datetime: iso, text }),
+    agoSpan(iso)
+  );
+}
+function asOf(label, iso, display) {
+  return make("span", { className: "stamp" }, label + " ", stamp(iso, display));
+}
+function freshness(item, nowMs, cfg) {
+  const activeWithinMinutes = (cfg && cfg.activeWithinMinutes) || 30;
+  if (item.stale === true || item.status === "stale") return { state: "stale", when: item.updated ? localTimeText(item.updated) : "no timestamp", age: "superseded" };
+  if (!item.updated) return { state: "idle", when: "no timestamp", age: "needs check" };
+  const updatedMs = Date.parse(item.updated);
+  if (!Number.isFinite(updatedMs)) return { state: "idle", when: String(item.updated), age: "needs check" };
+  const minutes = Math.max(0, (nowMs - updatedMs) / 60000);
+  if (minutes <= activeWithinMinutes) return { state: "active", when: localTimeText(item.updated), age: relativeLabel(item.updated) };
+  return { state: "idle", when: localTimeText(item.updated), age: relativeLabel(item.updated) };
+}
+function readTab() {
+  try {
+    return localStorage.getItem(TAB_KEY) || "surface";
+  } catch {
+    return "surface";
+  }
+}
+function setTab(id) {
+  try {
+    localStorage.setItem(TAB_KEY, id);
+  } catch {
+    return;
+  }
+}
+function readHideStale() {
+  try {
+    return localStorage.getItem(STALE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function setHideStale(hide) {
+  try {
+    localStorage.setItem(STALE_KEY, hide ? "1" : "0");
+  } catch {
+    return;
+  }
+}
+function isStale(item, basis) {
+  const freshnessBasis = basis && basis.freshness ? basis.freshness : basis;
+  return freshness(item, Date.now(), freshnessBasis).state === "stale";
+}
+function hiddenStaleNote(count, suffix) {
+  if (!count) return null;
+  return make("span", { className: "hidden-stale", text: "🔴 " + count + " stale hidden" + (suffix ? " · " + suffix : "") });
+}
+function mapKey(x, y) {
+  return x + "," + y;
+}
+function mapDistance(a, b) {
+  const first = a.split(",").map(Number);
+  const second = b.split(",").map(Number);
+  return Math.hypot(first[0] - second[0], first[1] - second[1]);
+}
+function mapPathLength(start, goal, adjacency) {
+  const queue = [[start, 0]];
+  const seen = new Set([start]);
+  for (let index = 0; index < queue.length; index += 1) {
+    const current = queue[index];
+    if (current[0] === goal) return current[1];
+    (adjacency.get(current[0]) || []).forEach(next => {
+      if (seen.has(next)) return;
+      seen.add(next);
+      queue.push([next, current[1] + 1]);
+    });
+  }
+  return Infinity;
+}
+function buildMapEdges(d, visibleNodes, hideStale) {
+  const allKeys = new Set(d.map.nodes.map(node => mapKey(node.x, node.y)));
+  const visibleKeys = new Set(visibleNodes.map(node => mapKey(node.x, node.y)));
+  const adjacency = new Map();
+  const explicit = [];
+  d.map.lines.forEach(line => {
+    const start = mapKey(line[0], line[1]);
+    const end = mapKey(line[2], line[3]);
+    if (!allKeys.has(start) || !allKeys.has(end)) return;
+    explicit.push({ start, end });
+    if (!adjacency.has(start)) adjacency.set(start, []);
+    if (!adjacency.has(end)) adjacency.set(end, []);
+    adjacency.get(start).push(end);
+    adjacency.get(end).push(start);
+  });
+  const edge = (start, end, inferred) => {
+    const first = start.split(",").map(Number);
+    const second = end.split(",").map(Number);
+    return { x1: first[0], y1: first[1], x2: second[0], y2: second[1], inferred };
+  };
+  const keys = Array.from(visibleKeys);
+  const parent = new Map(keys.map(key => [key, key]));
+  const find = key => {
+    let root = key;
+    while (parent.get(root) !== root) root = parent.get(root);
+    while (parent.get(key) !== root) {
+      const next = parent.get(key);
+      parent.set(key, root);
+      key = next;
+    }
+    return root;
+  };
+  const union = (a, b) => {
+    const rootA = find(a);
+    const rootB = find(b);
+    if (rootA === rootB) return false;
+    parent.set(rootA, rootB);
+    return true;
+  };
+  const edges = [];
+  if (hideStale) {
+    const candidates = [];
+    keys.forEach((start, index) => {
+      keys.slice(index + 1).forEach(end => {
+        const length = mapPathLength(start, end, adjacency);
+        if (Number.isFinite(length)) candidates.push({ start, end, length });
+      });
+    });
+    candidates.sort((a, b) => a.length - b.length || mapDistance(a.start, a.end) - mapDistance(b.start, b.end));
+    candidates.forEach(candidate => {
+      if (union(candidate.start, candidate.end)) edges.push(edge(candidate.start, candidate.end, false));
+    });
+  } else {
+    explicit.forEach(item => {
+      if (!visibleKeys.has(item.start) || !visibleKeys.has(item.end)) return;
+      if (union(item.start, item.end)) edges.push(edge(item.start, item.end, false));
+    });
+  }
+  let inferredCount = 0;
+  keys.forEach(key => {
+    if (find(key) !== key) return;
+    const nearest = keys.filter(other => other !== key).sort((a, b) => mapDistance(key, a) - mapDistance(key, b))[0];
+    if (!nearest || !union(key, nearest)) return;
+    edges.push(edge(key, nearest, true));
+    inferredCount += 1;
+  });
+  return { edges, inferredCount };
+}
+const MAP_STEP = 16;
+const MAP_GAP = 5;
+const MAP_PAD = 6;
+function clampMapCenter(x, y, width, height, nodeWidth, nodeHeight) {
+  const minX = MAP_PAD + nodeWidth / 2;
+  const minY = MAP_PAD + nodeHeight / 2;
+  const maxX = Math.max(minX, width - MAP_PAD - nodeWidth / 2);
+  const maxY = Math.max(minY, height - MAP_PAD - nodeHeight / 2);
+  return [Math.min(maxX, Math.max(minX, x)), Math.min(maxY, Math.max(minY, y))];
+}
+function overlapsPlaced(x, y, nodeWidth, nodeHeight, placed) {
+  return placed.some(item =>
+    Math.abs(x - item.x) < (nodeWidth + item.w) / 2 + MAP_GAP &&
+    Math.abs(y - item.y) < (nodeHeight + item.h) / 2 + MAP_GAP
+  );
+}
+function findMapSpot(preferredX, preferredY, nodeWidth, nodeHeight, width, height, placed) {
+  const seen = new Set();
+  const test = (x, y) => {
+    const spot = clampMapCenter(x, y, width, height, nodeWidth, nodeHeight);
+    const key = spot[0].toFixed(1) + "," + spot[1].toFixed(1);
+    if (seen.has(key)) return null;
+    seen.add(key);
+    return overlapsPlaced(spot[0], spot[1], nodeWidth, nodeHeight, placed) ? null : spot;
+  };
+  const preferred = test(preferredX, preferredY);
+  if (preferred) return preferred;
+  const maxRing = Math.ceil(Math.max(width, height) / MAP_STEP);
+  for (let ring = 1; ring <= maxRing; ring += 1) {
+    const reach = ring * MAP_STEP;
+    for (let dy = -reach; dy <= reach; dy += MAP_STEP) {
+      for (let dx = -reach; dx <= reach; dx += MAP_STEP) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== reach) continue;
+        const spot = test(preferredX + dx, preferredY + dy);
+        if (spot) return spot;
+      }
+    }
+  }
+  return clampMapCenter(preferredX, preferredY, width, height, nodeWidth, nodeHeight);
+}
+function fitMapNodes() {
+  const map = document.querySelector(".map");
+  if (!map || !map.querySelectorAll || !map.clientWidth || !map.clientHeight) return;
+  const width = map.clientWidth;
+  const height = map.clientHeight;
+  const nodes = Array.from(map.querySelectorAll(".node"));
+  if (!nodes.length) return;
+  const ordered = nodes.slice().sort((a, b) => {
+    const rank = node => (node.getAttribute("class") || "").includes("current") ? 0 : 1;
+    return rank(a) - rank(b);
+  });
+  const placed = [];
+  const byOrigin = new Map();
+  ordered.forEach(node => {
+    const originX = Number(node.getAttribute("data-x")) / 100 * width;
+    const originY = Number(node.getAttribute("data-y")) / 100 * height;
+    const nodeWidth = node.offsetWidth || 0;
+    const nodeHeight = node.offsetHeight || 0;
+    const spot = findMapSpot(originX, originY, nodeWidth, nodeHeight, width, height, placed);
+    node.style.left = spot[0] + "px";
+    node.style.top = spot[1] + "px";
+    node.setAttribute("data-fit-x", String(spot[0] / width * 100));
+    node.setAttribute("data-fit-y", String(spot[1] / height * 100));
+    placed.push({ x: spot[0], y: spot[1], w: nodeWidth, h: nodeHeight });
+    byOrigin.set(node.getAttribute("data-x") + "," + node.getAttribute("data-y"), node);
+  });
+  map.querySelectorAll(".map-lines line").forEach(line => {
+    const ends = [
+      [line.getAttribute("data-x1"), line.getAttribute("data-y1"), "x1", "y1"],
+      [line.getAttribute("data-x2"), line.getAttribute("data-y2"), "x2", "y2"]
+    ];
+    ends.forEach(end => {
+      const node = byOrigin.get(end[0] + "," + end[1]);
+      if (!node) return;
+      line.setAttribute(end[2], node.getAttribute("data-fit-x"));
+      line.setAttribute(end[3], node.getAttribute("data-fit-y"));
+    });
+  });
+}
+function freshnessCounts(items, basis) {
+  const counts = { active: 0, idle: 0, stale: 0 };
+  (items || []).forEach(item => { counts[freshness(item, Date.now(), basis).state] += 1; });
+  return counts;
+}
+function healthSummary(counts) {
+  return "🟢 " + counts.active + " · 🟠 " + counts.idle + " · 🔴 " + counts.stale;
+}
+function titledSection(title, ...children) {
+  return make("section", {}, make("h2", {}, title), ...children);
+}
+function metric(value, label, detail) {
+  const children = [make("strong", { text: String(value) }), make("span", { className: "small", text: label })];
+  if (detail) children.push(make("span", { className: "small metric-detail", text: detail }));
+  return make("div", { className: "card" }, ...children);
+}
+function card(title, text, link) {
+  const span = make("span", { className: "small", text });
+  if (link) {
+    span.appendChild(document.createTextNode(" "));
+    span.appendChild(make("a", { href: link.href, target: "_blank", rel: "noopener", text: link.label }));
+  }
+  return make("div", { className: "card" }, make("strong", { text: title }), span);
+}
+function statusCard(item, d, basis) {
+  const source = basis || d.surface;
+  const state = freshness(item, Date.now(), source.freshness);
+  const text = item.text || "";
+  const preview = text.length > 190 ? text.slice(0, 187).trimEnd() + "…" : text;
+  const children = [
+    make("div", { className: "card-head" },
+      make("strong", {},
+        make("span", { className: "node-dot", "aria-hidden": "true" }),
+        item.title
+      ),
+      make("span", { className: "freshness " + state.state, text: state.state })
+    ),
+    make("span", { className: "small card-note", text: preview })
+  ];
+  if (item.link) {
+    children.push(make("div", { className: "small" },
+      make("a", { href: item.link.href, target: "_blank", rel: "noopener", text: item.link.label })
+    ));
+  }
+  if (text.length > 190) {
+    children.push(make("details", { className: "card-more" },
+      make("summary", { text: "Full note" }),
+      make("div", { className: "small card-more-body", text })
+    ));
+  }
+  children.push(item.updated
+    ? make("div", { className: "card-when" }, "updated ", stamp(item.updated))
+    : make("div", { className: "card-when no-link", text: "updated no timestamp" })
+  );
+  return make("div", { className: "card " + state.state }, ...children);
+}
+function tabsSection(d, resultsGrid, surfaceGrid) {
+  const order = ["surface", "results"];
+  const selectedRaw = readTab();
+  const selected = order.indexOf(selectedRaw) >= 0 ? selectedRaw : "surface";
+  const labels = { surface: "🧭 Surface status", results: "🔬 Research result" };
+  const surfaceCounts = freshnessCounts(d.surface.cards, d.surface);
+  const meta = {
+    surface: healthSummary(surfaceCounts) + " · " + (d.surface.display || "no time"),
+    results: (d.cards || []).length + " cards · " + (d.cardMeta.display || "no time")
+  };
+  const panels = {
+    surface: make("div", { className: "tab-panel", id: "panel-surface", role: "tabpanel", "aria-labelledby": "tab-surface" }, surfaceGrid),
+    results: make("div", { className: "tab-panel", id: "panel-results", role: "tabpanel", "aria-labelledby": "tab-results" }, resultsGrid)
+  };
+  let buttons = [];
+  function activate(key) {
+    buttons.forEach(button => {
+      const on = button.getAttribute("data-tab") === key;
+      button.classList.toggle("selected", on);
+      button.setAttribute("aria-selected", String(on));
+      button.setAttribute("tabindex", on ? "0" : "-1");
+    });
+    Object.keys(panels).forEach(panelKey => { panels[panelKey].hidden = panelKey !== key; });
+    setTab(key);
+  }
+  buttons = order.map(key => {
+    const button = make("button", {
+      className: "tab",
+      type: "button",
+      role: "tab",
+      id: "tab-" + key,
+      "data-tab": key,
+      "aria-controls": "panel-" + key,
+      "aria-selected": String(key === selected),
+      tabindex: key === selected ? "0" : "-1",
+      title: meta[key]
+    },
+      make("span", { className: "tab-label", text: labels[key] }),
+      make("span", { className: "tab-meta", text: meta[key] })
+    );
+    button.addEventListener("click", () => activate(key));
+    button.addEventListener("keydown", event => {
+      const index = order.indexOf(key);
+      let next = null;
+      if (event.key === "ArrowRight") next = (index + 1) % order.length;
+      else if (event.key === "ArrowLeft") next = (index - 1 + order.length) % order.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = order.length - 1;
+      if (next === null) return;
+      event.preventDefault();
+      activate(order[next]);
+      buttons[next].focus();
+    });
+    return button;
+  });
+  const section = make("section", { className: "tabs-section", "aria-label": "Surface status and research result" },
+    make("div", { className: "tab-list", role: "tablist", "aria-label": "Observatory views" }, ...buttons),
+    ...order.map(key => panels[key])
+  );
+  activate(selected);
+  return section;
+}
+function readDecisions() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+function setDecision(id, decision) {
+  const all = readDecisions();
+  all[id] = { decision, at: new Date().toISOString() };
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    return;
+  }
+}
+function setCopyFeedback(button, message) {
+  button.textContent = message;
+  setTimeout(() => { if (button.isConnected) button.textContent = "Copy phrase"; }, 1600);
+}
+function copyWithTextArea(text) {
+  const area = document.createElement("textarea");
+  const previous = document.activeElement;
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.top = "0";
+  area.style.left = "-9999px";
+  document.body.appendChild(area);
+  area.focus();
+  area.select();
+  area.setSelectionRange(0, area.value.length);
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch {
+    copied = false;
+  }
+  area.remove();
+  if (previous && previous.focus) previous.focus();
+  return copied;
+}
+function copyPhrase(text, button) {
+  if (copyWithTextArea(text)) {
+    setCopyFeedback(button, "Copied");
+    return;
+  }
+  if (!navigator.clipboard || !navigator.clipboard.writeText) {
+    setCopyFeedback(button, "Copy failed");
+    return;
+  }
+  navigator.clipboard.writeText(text)
+    .then(() => setCopyFeedback(button, "Copied"))
+    .catch(() => setCopyFeedback(button, "Copy failed"));
+}
+function gateSection(data) {
+  const decisions = readDecisions();
+  const waiting = data.actions.filter(action => action.status === "prepared" || action.status === "draft");
+  const hasWaiting = waiting.length > 0;
+  const writeList = make("ul", { className: "write-list" }, ...data.actions.map(action => {
+    const parts = [
+      make("span", { className: "write-state " + action.status, text: action.status }),
+      " " + action.surface + " / " + action.action
+    ];
+    if (action.at) {
+      parts.push(" · ");
+      parts.push(stamp(action.at));
+    } else {
+      parts.push(make("span", { className: "no-link", text: " · no timestamp" }));
+    }
+    if (action.link) {
+      parts.push(" ");
+      parts.push(make("a", { href: action.link, target: "_blank", rel: "noopener", text: action.linkLabel || "Open link" }));
+    } else {
+      parts.push(make("span", { className: "no-link", text: " · no public link" }));
+    }
+    return make("li", {}, ...parts);
+  }));
+  const items = data.actions.map(action => {
+    const decision = decisions[action.id];
+    const children = [
+      make("div", { className: "gate-head" },
+        make("strong", { text: action.surface + " / " + action.action }),
+        make("span", { className: "gate-status " + action.status, text: action.status })
+      ),
+      make("p", { className: "small", text: action.requirement }),
+      make("div", { className: "small gate-payload" }, action.at
+        ? make("span", {}, "Timestamp: ", stamp(action.at))
+        : make("span", { className: "no-link", text: "Timestamp: no timestamp" })),
+      make("div", { className: "small gate-payload", text: action.payload })
+    ];
+    if (action.phrase) {
+      children.push(make("div", { className: "small gate-payload" },
+        "Approval phrase: ", make("code", { text: action.phrase })
+      ));
+    }
+    if (action.link) {
+      children.push(make("div", { className: "small gate-payload" },
+        make("a", { href: action.link, target: "_blank", rel: "noopener", text: action.linkLabel || "Open link" })
+      ));
+    }
+    if (action.status === "prepared" || action.status === "draft") {
+      const approve = make("button", { className: "approve", type: "button", text: "Approve" });
+      const reject = make("button", { className: "reject", type: "button", text: "Reject" });
+      const copy = make("button", { type: "button", text: "Copy phrase" });
+      if (!action.phrase) copy.disabled = true;
+      if (decision && decision.decision === "approved") approve.disabled = true;
+      if (decision && decision.decision === "rejected") reject.disabled = true;
+      approve.addEventListener("click", () => { setDecision(action.id, "approved"); render(); });
+      reject.addEventListener("click", () => { setDecision(action.id, "rejected"); render(); });
+      copy.addEventListener("click", () => copyPhrase(action.phrase, copy));
+      children.push(make("div", { className: "gate-actions" }, approve, reject, copy));
+      if (decision) {
+        children.push(make("div", { className: "decision" },
+          "UI decision: " + decision.decision + " at ",
+          stamp(decision.at),
+          ". Send the phrase in chat to authorize the agent."
+        ));
+      }
+    }
+    return make("div", { className: "gate-item" }, ...children);
+  });
+  const writeIndex = make("details", { className: "write-index", open: hasWaiting ? true : null },
+    make("summary", { text: hasWaiting ? "Outbound writes index — " + waiting.length + " waiting" : "Outbound writes index — nothing waiting; show history" }),
+    make("p", { className: "small", text: "Sent/applied writes and pending drafts; links are shown where a public artifact exists." }),
+    writeList
+  );
+  const gateBody = hasWaiting
+    ? make("div", { className: "gate" }, ...items)
+    : make("details", { className: "gate" },
+        make("summary", { text: "No approvals waiting — show write history" }),
+        ...items
+      );
+  return titledSection(
+    make("span", {}, "🔐 Outbound writes / approval gate ", asOf("as of", data.asOf, data.display)),
+    make("p", { className: "small gate-policy", text: data.policy }),
+    writeIndex,
+    gateBody
+  );
+}
+function timelineItem(item) {
+  return make("li", { className: item.status },
+    make("span", { className: "tag " + item.status, text: item.status }),
+    " ", stamp(item.at, item.display), " " + item.text
+  );
+}
+function render() {
+  const d = window.AGENT_ACTIVITY_DATA;
+  if (!d) return;
+  document.title = d.title;
+  const hideStale = readHideStale();
+  const stale = {
+    results: d.cards.filter(item => isStale(item, d.cardMeta)).length,
+    surface: d.surface.cards.filter(item => isStale(item, d.surface)).length,
+    timeline: d.timeline.filter(item => item.status === "stale").length,
+    map: d.map.nodes.filter(item => isStale(item, d.map.freshness)).length
+  };
+  const totalStale = Object.values(stale).reduce((sum, count) => sum + count, 0);
+  const staleToggle = make("button", {
+    className: "stale-toggle",
+    type: "button",
+    "aria-pressed": String(hideStale),
+    text: (hideStale ? "Show stale" : "Hide stale") + " (" + totalStale + ")"
+  });
+  staleToggle.addEventListener("click", () => { setHideStale(!hideStale); render(); });
+  const root = document.getElementById("root");
+  const header = make("header", {},
+    make("div", {},
+      make("h1", { text: d.title }),
+      make("div", { className: "small" }, "Snapshot: ", stamp(d.snapshot, d.snapshot), " · " + d.sourceNote)
+    ),
+    make("div", { className: "small" }, "Clock: ", make("span", { id: "clock" }), " ", staleToggle)
+  );
+  const now = make("div", { className: "now" },
+    make("div", { className: "label", text: "Current moment" }),
+    make("div", { className: "value", text: d.current.value }),
+    make("div", { className: "small", text: d.current.detail })
+  );
+  const run = titledSection(
+    make("span", {}, "📊 Run state ", asOf("as of", d.run.asOf, d.run.display)),
+    make("div", { className: "grid" },
+      metric(d.run.steps, "Research steps completed"),
+      metric(d.run.writes, "Outbound writes sent"),
+      metric(d.run.subagents, "Subagents used", d.run.subagentsDetail || (d.run.subagentsActive + " active · " + d.run.subagentsIdle + " idle")),
+      metric(d.run.pendingApprovals, "Pending approvals", d.run.status + " · " + d.run.note)
+    )
+  );
+  const moments = hideStale ? d.timeline.filter(item => item.status !== "stale") : d.timeline;
+  const activeMoment = moments.find(item => item.status === "active");
+  const lastDoneMoment = moments.find(item => item.status === "done");
+  const visibleMoments = [activeMoment, lastDoneMoment].filter(Boolean);
+  const earlierMoments = moments.filter(item => item !== activeMoment && item !== lastDoneMoment);
+  const timeline = titledSection(
+    make("span", {}, "⏱️ Moment-by-moment ", make("span", { className: "stamp", text: "active + last done; earlier moments folded" })),
+    make("ol", { className: "timeline" }, ...visibleMoments.map(timelineItem)),
+    hideStale ? hiddenStaleNote(stale.timeline) : null,
+    make("details", { className: "timeline-more" },
+      make("summary", { text: "Earlier moments (" + earlierMoments.length + ")" }),
+      make("ol", { className: "timeline" }, ...earlierMoments.map(timelineItem))
+    )
+  );
+  const visibleResults = hideStale ? d.cards.filter(item => !isStale(item, d.cardMeta)) : d.cards;
+  const resultsGrid = make("div", { className: "grid" }, ...visibleResults.map(item => statusCard(item, d, d.cardMeta)), hideStale ? hiddenStaleNote(stale.results) : null);
+  const visibleNodes = hideStale ? d.map.nodes.filter(item => !isStale(item, d.map.freshness)) : d.map.nodes;
+  const mapEdges = buildMapEdges(d, visibleNodes, hideStale);
+  const svg = make("svg", { className: "map-lines", viewBox: "0 0 100 100", preserveAspectRatio: "none", "aria-hidden": "true" },
+    ...mapEdges.edges.map(edge => make("line", {
+      x1: edge.x1, y1: edge.y1, x2: edge.x2, y2: edge.y2,
+      className: edge.inferred ? "inferred" : null,
+      "data-x1": edge.x1, "data-y1": edge.y1, "data-x2": edge.x2, "data-y2": edge.y2
+    }))
+  );
+  const nodes = visibleNodes.map(item => {
+    const state = freshness(item, Date.now(), d.map.freshness);
+    const whenText = item.updated ? localStampText(item.updated) : "no timestamp";
+    const ageText = item.updated ? relativeLabel(item.updated) : "no timestamp";
+    const attrs = {
+      className: [item.className || "node", state.state].filter(Boolean).join(" "),
+      style: "left:" + item.x + "%;top:" + item.y + "%;",
+      "data-x": item.x,
+      "data-y": item.y,
+      title: item.label + " — " + state.state + " at " + whenText + " (" + ageText + ")"
+    };
+    if (item.href) {
+      attrs.href = item.href;
+      attrs.target = "_blank";
+      attrs.rel = "noopener";
+    }
+    const children = [
+      make("span", { className: "node-dot", "aria-hidden": "true" }),
+      item.label
+    ];
+    if (item.here) children.push(make("span", { className: "here", text: item.here }));
+    const when = make("span", { className: "node-when" }, state.state + " · ");
+    when.appendChild(item.updated ? stamp(item.updated) : document.createTextNode("no timestamp"));
+    children.push(when);
+    return make(item.tag, attrs, ...children);
+  });
+  const map = titledSection(
+    make("span", {}, "🗺️ Thread map — locations in play ", asOf("as of", d.map.asOf, d.map.display)),
+    make("div", { className: "map" }, svg, ...nodes),
+    hideStale ? hiddenStaleNote(stale.map) : null,
+    mapEdges.inferredCount ? make("p", { className: "small", text: "Dashed edges are inferred links; the data has no direct edge between those nodes." }) : null,
+    make("p", { className: "small", text: d.map.legend })
+  );
+  const visibleSurface = hideStale ? d.surface.cards.filter(item => !isStale(item, d.surface)) : d.surface.cards;
+  const surfaceGrid = make("div", { className: "grid" }, ...visibleSurface.map(item => statusCard(item, d)), hideStale ? hiddenStaleNote(stale.surface) : null);
+  const tabs = tabsSection(d, resultsGrid, surfaceGrid);
+  const footer = make("footer", { className: "small" },
+    "Last rewritten ", stamp(d.footer.rewritten, d.footer.rewritten),
+    " · Source: " + d.footer.source + " · " + d.footer.caution
+  );
+  const children = [header, now, gateSection(d.outbound), run, timeline, tabs, map, footer];
+  if (d.paused === true) {
+    children.push(make("div", { className: "pause-overlay", role: "status", "aria-live": "polite" },
+      make("strong", { text: "Paused" })
+    ));
+  }
+  root.replaceChildren(...children);
+  fitMapNodes();
+}
+function refreshAgo() {
+  const nowMs = Date.now();
+  document.querySelectorAll(".ago[data-iso]").forEach(node => {
+    const next = relativeLabel(node.getAttribute("data-iso"), nowMs);
+    if (node.textContent !== next) node.textContent = next;
+  });
+}
+function tick() {
+  const clock = document.getElementById("clock");
+  if (clock) clock.textContent = localStampText(new Date());
+  refreshAgo();
+}
+function load() {
+  const script = document.createElement("script");
+  script.src = "./data.js?cb=" + Date.now();
+  script.onload = () => {
+    render();
+    tick();
+    setInterval(tick, 1000);
+  };
+  script.onerror = () => {
+    document.getElementById("root").textContent = "Could not load ./data.js";
+  };
+  document.head.appendChild(script);
+}
+if (window.addEventListener) window.addEventListener("resize", fitMapNodes);
+load();
+</script>
+</body>
+</html>
