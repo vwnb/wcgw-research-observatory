@@ -1,5 +1,9 @@
 # Research Observatory MCP
 
+By WCGW Software
+
+![WCGW Software logo](logo_naked1.png)
+
 Dependency-free local MCP server for an observatory `data.js`.
 
 ## Tools
