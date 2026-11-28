@@ -820,7 +820,7 @@ function render() {
     "Last rewritten ", stamp(d.footer.rewritten, d.footer.rewritten),
     " · Source: " + d.footer.source + " · " + d.footer.caution
   );
-  const children = [header, now, gateSection(d.outbound), run, timeline, tabs, map, footer];
+  const children = [header, now, gateSection(d.outbound), run, map, timeline, tabs, footer];
   if (d.paused === true) {
     children.push(make("div", { className: "pause-overlay", role: "status", "aria-live": "polite" },
       make("strong", { text: "Paused" })

@@ -25,6 +25,7 @@ test("bundled view serves the dashboard and data.js on loopback", async () => {
     assert.match(html, /className: "header-brand"/);
     assert.match(html, /src: "\/logo_naked1\.png", alt: "WCGW Software logo"/);
     assert.match(html, /href: "https:\/\/wcgw\.world", target: "_blank", rel: "noopener", text: "By WCGW Software"/);
+    assert.match(html, /const children = \[header, now, gateSection\(d\.outbound\), run, map, timeline, tabs, footer\];/);
     assert.match(html, /const freshnessBasis = basis && basis\.freshness \? basis\.freshness : basis;/);
     assert.match(html, /\.card-note \{ display: block; white-space: pre-wrap; overflow-wrap: anywhere; \}/);
     assert.match(html, /make\("div", \{ className: "small card-note", text \}\)/);
