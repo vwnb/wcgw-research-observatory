@@ -83,7 +83,7 @@
   .timeline-more { margin-top: 12px; }
   .timeline-more summary, .card-more summary, .write-index summary, .gate summary { cursor: pointer; color: var(--accent); font-size: 12px; }
   .timeline-more[open] summary, .card-more[open] summary, .write-index[open] summary, .gate[open] summary { margin-bottom: 10px; }
-  .card-note { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .card-note { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
   .card-more { margin-top: 6px; }
   .card-more-body { margin-top: 6px; }
   code { color: var(--accent); }
@@ -476,7 +476,6 @@ function statusCard(item, d, basis) {
   const source = basis || d.surface;
   const state = freshness(item, Date.now(), source.freshness);
   const text = item.text || "";
-  const preview = text.length > 190 ? text.slice(0, 187).trimEnd() + "…" : text;
   const children = [
     make("div", { className: "card-head" },
       make("strong", {},
@@ -485,17 +484,11 @@ function statusCard(item, d, basis) {
       ),
       make("span", { className: "freshness " + state.state, text: state.state })
     ),
-    make("span", { className: "small card-note", text: preview })
+    make("div", { className: "small card-note", text })
   ];
   if (item.link) {
     children.push(make("div", { className: "small" },
       make("a", { href: item.link.href, target: "_blank", rel: "noopener", text: item.link.label })
-    ));
-  }
-  if (text.length > 190) {
-    children.push(make("details", { className: "card-more" },
-      make("summary", { text: "Full note" }),
-      make("div", { className: "small card-more-body", text })
     ));
   }
   children.push(item.updated

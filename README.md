@@ -10,6 +10,7 @@ Dependency-free local MCP server for an observatory `data.js`.
 
 - `observatory_read`: read snapshot, collections, archive snapshots, or validation reports.
 - `observatory_crud`: create, read, update, and delete one item with safe path patches.
+- `observatory_banner`: update top-level `current` and `run` banner metadata with an allowlisted dotted `patch`.
 - `observatory_validate`: validate structure, statuses, timestamps, map nodes, and line endpoints.
 - `observatory_sweep_stale`: plan or apply stale consolidation into `archive[snapshotKey]`.
 - `observatory_derive_map`: build a deterministic thread map with `thread-map-v1`.

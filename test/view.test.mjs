@@ -22,6 +22,11 @@ test("bundled view serves the dashboard and data.js on loopback", async () => {
     assert.match(html, /\.\/data\.js\?cb=/);
     assert.match(html, /function buildMapEdges/);
     assert.match(html, /const freshnessBasis = basis && basis\.freshness \? basis\.freshness : basis;/);
+    assert.match(html, /\.card-note \{ display: block; white-space: pre-wrap; overflow-wrap: anywhere; \}/);
+    assert.match(html, /make\("div", \{ className: "small card-note", text \}\)/);
+    assert.doesNotMatch(html, /-webkit-line-clamp: 3/);
+    assert.doesNotMatch(html, /text\.length > 190/);
+    assert.doesNotMatch(html, /Full note/);
 
     const dataResponse = await fetch(`http://127.0.0.1:${port}/data.js`);
     assert.equal(dataResponse.status, 200);

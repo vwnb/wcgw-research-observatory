@@ -7,7 +7,7 @@ import readline from "node:readline";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildThreadMap } from "../lib/derive-map.mjs";
-import { crudObservatory, loadData, publishGate, readObservatory, sweepStale, validateData, writeDataAtomic } from "../lib/observatory.mjs";
+import { crudObservatory, loadData, publishGate, readObservatory, sweepStale, updateBanner, validateData, writeDataAtomic } from "../lib/observatory.mjs";
 import { evaluatePublishGate } from "../lib/publish-gate.mjs";
 import { digestText } from "../lib/util.mjs";
 
@@ -64,6 +64,51 @@ test("crud dry-run does not write and confirmed write does", async () => {
     const deleted = await crudObservatory({ file, action: "delete", collection: "cards", key: "__mcp_test__", reason: "test delete", dryRun: false, confirm: true });
     assert.equal(deleted.changed, true);
     assert.equal((await readObservatory({ file, collection: "cards", key: "__mcp_test__" })).found, false);
+  });
+});
+
+test("banner update dry-run does not write and confirmed write does", async () => {
+  await withTempData(async (file) => {
+    const patch = { "current.display": "10:00Z", "run.status": "test status", "run.writes": 19 };
+    const before = await readFile(file, "utf8");
+
+    const plan = await updateBanner({
+      file,
+      patch,
+      reason: "test banner",
+      asOf: "2026-11-28T10:00:00Z",
+      dryRun: true,
+    });
+    assert.equal(plan.changed, true);
+    assert.equal(plan.file, null);
+    assert.equal(await readFile(file, "utf8"), before);
+
+    await assert.rejects(
+      updateBanner({ file, patch, reason: "test banner", dryRun: false }),
+      /confirm:true/,
+    );
+    await assert.rejects(
+      updateBanner({ file, patch: { "archive.bad": "x" }, reason: "test banner", dryRun: true }),
+      /unsupported banner patch path/,
+    );
+
+    const applied = await updateBanner({
+      file,
+      patch,
+      reason: "test banner",
+      asOf: "2026-11-28T10:00:00Z",
+      dryRun: false,
+      confirm: true,
+    });
+    assert.equal(applied.changed, true);
+    assert.equal(applied.file, file);
+    const data = loadData(file);
+    assert.equal(data.current.display, "10:00Z");
+    assert.equal(data.run.status, "test status");
+    assert.equal(data.run.writes, 19);
+    assert.equal(data.snapshot, "2026-11-28T10:00:00Z");
+    assert.equal(data.run.asOf, "2026-11-28T10:00:00Z");
+    assert.equal(validateData(data).ok, true);
   });
 });
 
@@ -245,6 +290,7 @@ test("MCP stdio server lists tools and validates data", async () => {
     assert.deepEqual(names, [
       "observatory_read",
       "observatory_crud",
+      "observatory_banner",
       "observatory_validate",
       "observatory_sweep_stale",
       "observatory_derive_map",

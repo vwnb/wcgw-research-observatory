@@ -20,6 +20,7 @@ Use the local `research-observatory` MCP server for observatory work. It is offl
 
 - `observatory_read`: snapshot, collections, archive, or filtered reads.
 - `observatory_crud`: create, read, update, delete; use dotted paths in `patch`; `mapLines` patches are replacement arrays.
+- `observatory_banner`: update top-level `current` and `run` metadata through an allowlisted dotted `patch`; dry-run first, then confirm real writes.
 - `observatory_validate`: structural validation report.
 - `observatory_sweep_stale`: dry-run or apply stale consolidation into `archive[snapshotKey]`; stale lines are archived when their endpoint nodes are removed.
 - `observatory_derive_map`: deterministic `thread-map-v1`; use `mode:"preview"` first, then `replace` or `merge` only with confirmation.
@@ -36,5 +37,5 @@ Use the local `research-observatory` MCP server for observatory work. It is offl
 ## Continuity
 
 - The server lives at `/Users/villekemppainen/research-observatory-mcp`.
-- Default data file is `/Users/villekemppainen/agent-activity-data/data.js`; override with `OBSERVATORY_DATA_FILE` or tool `file`.
+- Default data file is the MCP project's `data.js`; override with `OBSERVATORY_DATA_FILE` or tool `file`.
 - After changing skill files or opencode config, tell the user to restart opencode.
