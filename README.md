@@ -1,6 +1,6 @@
 # Research Observatory MCP
 
-By WCGW Software
+By [WCGW Software](https://wcgw.world)
 
 ![WCGW Software logo](logo_naked1.png)
 

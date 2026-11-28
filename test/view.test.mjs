@@ -8,6 +8,7 @@ import { createViewServer } from "../scripts/serve-view.mjs";
 
 const projectRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const dataFile = path.join(projectRoot, "fixtures", "data.js");
+const logoFile = path.join(projectRoot, "logo_naked1.png");
 
 test("bundled view serves the dashboard and data.js on loopback", async () => {
   const server = createViewServer({ dataFile });
@@ -21,6 +22,9 @@ test("bundled view serves the dashboard and data.js on loopback", async () => {
     assert.match(html, /Could not load \.\/data\.js/);
     assert.match(html, /\.\/data\.js\?cb=/);
     assert.match(html, /function buildMapEdges/);
+    assert.match(html, /className: "header-brand"/);
+    assert.match(html, /src: "\/logo_naked1\.png", alt: "WCGW Software logo"/);
+    assert.match(html, /href: "https:\/\/wcgw\.world", target: "_blank", rel: "noopener", text: "By WCGW Software"/);
     assert.match(html, /const freshnessBasis = basis && basis\.freshness \? basis\.freshness : basis;/);
     assert.match(html, /\.card-note \{ display: block; white-space: pre-wrap; overflow-wrap: anywhere; \}/);
     assert.match(html, /make\("div", \{ className: "small card-note", text \}\)/);
@@ -50,6 +54,11 @@ test("bundled view serves the dashboard and data.js on loopback", async () => {
     assert.ok(data.cardMeta.freshness);
     assert.ok(data.surface.freshness);
     assert.ok(data.map.freshness);
+
+    const logoResponse = await fetch(`http://127.0.0.1:${port}/logo_naked1.png`);
+    assert.equal(logoResponse.status, 200);
+    assert.match(logoResponse.headers.get("content-type"), /image\/png/);
+    assert.deepEqual(Buffer.from(await logoResponse.arrayBuffer()), await readFile(logoFile));
 
     const missing = await fetch(`http://127.0.0.1:${port}/missing`);
     assert.equal(missing.status, 404);

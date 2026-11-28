@@ -6,6 +6,7 @@ import { DEFAULT_DATA_FILE } from "../lib/observatory.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const viewRoot = path.join(projectRoot, "view");
+const logoFile = path.join(projectRoot, "logo_naked1.png");
 const fixtureDataFile = path.join(projectRoot, "fixtures", "data.js");
 const host = "127.0.0.1";
 
@@ -65,6 +66,10 @@ export function createViewServer(options = {}) {
     }
     if (pathname === "/data.js") {
       await sendFile(req, res, dataFile, "text/javascript; charset=utf-8");
+      return;
+    }
+    if (pathname === "/logo_naked1.png") {
+      await sendFile(req, res, logoFile, "image/png");
       return;
     }
     sendText(res, 404, "Not found\n");
