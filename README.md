@@ -34,9 +34,9 @@ npm run view
 
 Serves the bundled dashboard at `http://127.0.0.1:4173/`. The view is bound to loopback only. It exposes `/data.js` from `OBSERVATORY_DATA_FILE`, falling back to `./data.js` and then `fixtures/data.js`. Set `OBSERVATORY_VIEW_PORT` to use another port. The view performs no outbound network calls.
 
-The full dashboard combines the current moment, run state, outbound approval gate, timeline, thread map, and result/surface tabs in one loopback-only view. The thread map groups nearby nodes with deterministic coordinate-based k-means clusters; each cluster is shown as a padded, labelled band with a dashed frame, `C` badge, and legend entry.
+The full dashboard combines the current moment, run state, outbound approval gate, timeline, thread map, and result/surface tabs in one loopback-only view. The thread map groups nearby nodes with deterministic coordinate-based k-means clusters; each cluster is shown as a padded, labelled block that wraps left to right, top to bottom with a dashed frame, `C` badge, and legend entry. Hovering or focusing a node highlights its edges and dims the rest.
 
-![Full research observatory dashboard](observatory-enforcement-channel-matrix.png)
+![Full research observatory dashboard](observatory-book-layout.png)
 
 ## Check
 

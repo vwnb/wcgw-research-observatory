@@ -94,6 +94,8 @@
   .map-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
   .map-lines line { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .map-lines line.inferred { stroke: var(--stale); stroke-dasharray: 3 4; opacity: 0.55; }
+  .map-lines line.dim { opacity: 0.12; }
+  .map-lines line.highlight { stroke: var(--accent); stroke-width: 2.5; opacity: 1; }
   .cluster-area {
     position: absolute;
     z-index: 1;
@@ -126,6 +128,7 @@
     color: inherit;
     text-decoration: none;
   }
+  .node:hover, .node:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
   .node.current { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .node.sub { border-style: dashed; }
   .node.idle { border-color: var(--idle); }
@@ -482,8 +485,8 @@ function kMeansClusters(nodes) {
 }
 function graphRelativeMapHeight(nodes) {
   const { clusters } = kMeansClusters(nodes || []);
-  const rows = clusters.reduce((sum, cluster) => sum + cluster.length, 0);
-  const height = rows * 64 + clusters.length * 56 + MAP_PAD * 2 + 16;
+  const rows = clusters.reduce((max, cluster) => Math.max(max, cluster.length), 0);
+  const height = rows * 64 + 56 + MAP_PAD * 2 + 16;
   return Math.round(Math.min(MAP_MAX_HEIGHT, Math.max(MAP_MIN_HEIGHT, height)));
 }
 function mapClusterLegend(nodes) {
@@ -512,63 +515,113 @@ function clampMapCenter(x, y, width, height, nodeWidth, nodeHeight) {
 function fitMapNodes(sourceNodes) {
   const map = document.querySelector(".map");
   if (!map || !map.querySelectorAll || !map.clientWidth || !map.clientHeight) return;
-  const width = map.clientWidth;
+  const contentWidth = map.clientWidth;
   const nodes = Array.from(map.querySelectorAll(".node"));
   if (!nodes.length) return;
-  map.querySelectorAll(".cluster-area").forEach(area => area.remove());
+  map.querySelectorAll(".cluster-area").forEach(element => element.remove());
   const basis = sourceNodes && sourceNodes.length === nodes.length ? sourceNodes : nodes;
   const { clusters } = kMeansClusters(basis);
   const framePad = 16;
   const labelSpace = 18;
   const rowGap = 8;
-  const bandGap = 22;
-  let cursorY = MAP_PAD + framePad + labelSpace;
-  let endY = cursorY;
+  const bandGap = 12;
+  const measured = clusters
+    .map(clusterItems => clusterItems.map(item => {
+      const node = nodes[item.index];
+      return node ? { node, width: node.offsetWidth || 0, height: node.offsetHeight || 0 } : null;
+    }).filter(Boolean))
+    .filter(items => items.length);
+  const desiredWidths = measured.map(items => Math.max(...items.map(item => item.width)) + framePad * 2);
+  const available = Math.max(0, contentWidth - MAP_PAD * 2);
+  const rows = [];
+  let row = [];
+  let rowWidth = 0;
+  measured.forEach((items, index) => {
+    if (row.length && rowWidth + bandGap + desiredWidths[index] > available) {
+      rows.push(row);
+      row = [];
+      rowWidth = 0;
+    }
+    rowWidth += desiredWidths[index] + (row.length ? bandGap : 0);
+    row.push(index);
+  });
+  if (row.length) rows.push(row);
+  const clusterWidths = measured.map((items, index) => desiredWidths[index]);
+  const svg = map.querySelector(".map-lines");
+  if (svg) svg.style.width = contentWidth + "px";
+  let cursorY = MAP_PAD;
   const placed = [];
   const spotByOrigin = new Map();
-  clusters.forEach((clusterItems, cluster) => {
-    const clusterNodes = clusterItems.map(item => nodes[item.index]).filter(Boolean);
-    if (!clusterNodes.length) return;
-    const color = CLUSTER_COLORS[cluster % CLUSTER_COLORS.length];
-    const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
-    clusterNodes.forEach(node => {
-      const nodeWidth = node.offsetWidth || 0;
-      const nodeHeight = node.offsetHeight || 0;
-      const [x, y] = clampMapCenter(width / 2, cursorY + nodeHeight / 2, width, map.clientHeight, nodeWidth, nodeHeight);
-      node.style.left = x + "px";
-      node.style.top = y + "px";
-      node.style.setProperty("--cluster-color", color);
-      node.setAttribute("data-cluster", String(cluster + 1));
-      const badge = node.querySelector(".cluster-badge");
-      if (badge) badge.textContent = "C" + (cluster + 1);
-      bounds.left = Math.min(bounds.left, x - nodeWidth / 2);
-      bounds.top = Math.min(bounds.top, y - nodeHeight / 2);
-      bounds.right = Math.max(bounds.right, x + nodeWidth / 2);
-      bounds.bottom = Math.max(bounds.bottom, y + nodeHeight / 2);
-      spotByOrigin.set(node.getAttribute("data-x") + "," + node.getAttribute("data-y"), [x, y]);
-      placed.push({ node, x, y });
-      cursorY += nodeHeight + rowGap;
-    });
-    cursorY -= rowGap;
-    endY = bounds.bottom + framePad;
-    const left = Math.max(MAP_PAD, bounds.left - framePad);
-    const top = Math.max(MAP_PAD, bounds.top - framePad - labelSpace);
-    const areaWidth = Math.min(width - left - MAP_PAD, bounds.right - bounds.left + framePad * 2);
-    const areaHeight = Math.min(endY - top, bounds.bottom - bounds.top + framePad * 2 + labelSpace);
-    if (areaWidth > 0 && areaHeight > 0) {
+  rows.forEach(indices => {
+    const rowBase = indices.reduce((sum, index) => sum + desiredWidths[index], 0) + bandGap * Math.max(0, indices.length - 1);
+    let cursorX = MAP_PAD + Math.max(0, (available - rowBase) / 2);
+    let rowHeight = 0;
+    indices.forEach(index => {
+      const items = measured[index];
+      const color = CLUSTER_COLORS[index % CLUSTER_COLORS.length];
+      const clusterWidth = clusterWidths[index];
+      const innerLeft = cursorX + framePad;
+      const innerRight = cursorX + clusterWidth - framePad;
+      const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+      const innerWidth = Math.max(0, innerRight - innerLeft);
+      const itemLines = [];
+      let itemLine = [];
+      let lineWidth = 0;
+      items.forEach(item => {
+        const added = itemLine.length ? rowGap + item.width : item.width;
+        if (itemLine.length && lineWidth + added > innerWidth) {
+          itemLines.push(itemLine);
+          itemLine = [];
+          lineWidth = 0;
+        }
+        lineWidth += itemLine.length ? rowGap + item.width : item.width;
+        itemLine.push(item);
+      });
+      if (itemLine.length) itemLines.push(itemLine);
+      let itemY = cursorY + framePad + labelSpace;
+      itemLines.forEach(line => {
+        const used = line.reduce((sum, item) => sum + item.width, 0) + rowGap * Math.max(0, line.length - 1);
+        const extra = Math.max(0, innerWidth - used);
+        const gap = rowGap + (line.length > 1 ? extra / (line.length - 1) : 0);
+        let itemX = innerLeft;
+        let lineHeight = 0;
+        line.forEach(({ node, width, height }) => {
+          const x = Math.min(innerRight - width / 2, Math.max(innerLeft + width / 2, itemX + width / 2));
+          const y = itemY + height / 2;
+          node.style.left = x + "px";
+          node.style.top = y + "px";
+          node.style.setProperty("--cluster-color", color);
+          node.setAttribute("data-cluster", String(index + 1));
+          const badge = node.querySelector(".cluster-badge");
+          if (badge) badge.textContent = "C" + (index + 1);
+          bounds.left = Math.min(bounds.left, x - width / 2);
+          bounds.top = Math.min(bounds.top, y - height / 2);
+          bounds.right = Math.max(bounds.right, x + width / 2);
+          bounds.bottom = Math.max(bounds.bottom, y + height / 2);
+          spotByOrigin.set(node.getAttribute("data-x") + "," + node.getAttribute("data-y"), [x, y]);
+          placed.push({ node, x, y });
+          itemX += width + gap;
+          lineHeight = Math.max(lineHeight, height);
+        });
+        itemY += lineHeight + rowGap;
+      });
+      const areaHeight = Math.max(framePad + labelSpace, bounds.bottom + framePad - cursorY);
       const area = make("div", {
         className: "cluster-area",
         "aria-hidden": "true",
-        style: `--cluster-color:${color};left:${left}px;top:${top}px;width:${areaWidth}px;height:${areaHeight}px`
-      }, make("span", { text: "C" + (cluster + 1) }));
+        style: `--cluster-color:${color};left:${cursorX}px;top:${cursorY}px;width:${clusterWidth}px;height:${areaHeight}px`
+      }, make("span", { text: "C" + (index + 1) }));
       map.appendChild(area);
-    }
-    cursorY = endY + bandGap;
+      rowHeight = Math.max(rowHeight, areaHeight);
+      cursorX += clusterWidth + bandGap;
+    });
+    cursorY += rowHeight + bandGap;
   });
-  const finalHeight = Math.ceil(endY + MAP_PAD);
+  const finalHeight = Math.ceil(Math.max(MAP_MIN_HEIGHT, cursorY - bandGap + MAP_PAD));
   map.style.height = finalHeight + "px";
+  if (svg) svg.style.height = finalHeight + "px";
   placed.forEach(item => {
-    item.node.setAttribute("data-fit-x", String(item.x / width * 100));
+    item.node.setAttribute("data-fit-x", String(item.x / contentWidth * 100));
     item.node.setAttribute("data-fit-y", String(item.y / finalHeight * 100));
   });
   map.querySelectorAll(".map-lines line").forEach(line => {
@@ -579,9 +632,36 @@ function fitMapNodes(sourceNodes) {
     ends.forEach(end => {
       const spot = spotByOrigin.get(end[0] + "," + end[1]);
       if (!spot) return;
-      line.setAttribute(end[2], String(spot[0] / width * 100));
+      line.setAttribute(end[2], String(spot[0] / contentWidth * 100));
       line.setAttribute(end[3], String(spot[1] / finalHeight * 100));
     });
+  });
+}
+function setMapLineFocus(map, key) {
+  if (!map || !map.querySelectorAll) return;
+  map.querySelectorAll(".map-lines line").forEach(line => {
+    const connected = Boolean(key) && (line.getAttribute("data-from") === key || line.getAttribute("data-to") === key);
+    line.classList.toggle("highlight", connected);
+    line.classList.toggle("dim", Boolean(key) && !connected);
+  });
+}
+function armMapHighlights(map) {
+  if (!map || !map.addEventListener) return;
+  const nodeFrom = event => event.target && event.target.closest ? event.target.closest(".node") : null;
+  map.addEventListener("mouseover", event => {
+    const node = nodeFrom(event);
+    if (node) setMapLineFocus(map, node.getAttribute("data-node-key"));
+  });
+  map.addEventListener("mouseout", event => {
+    const node = nodeFrom(event);
+    if (node && !node.contains(event.relatedTarget)) setMapLineFocus(map, null);
+  });
+  map.addEventListener("focusin", event => {
+    const node = nodeFrom(event);
+    if (node) setMapLineFocus(map, node.getAttribute("data-node-key"));
+  });
+  map.addEventListener("focusout", event => {
+    if (nodeFrom(event)) setMapLineFocus(map, null);
   });
 }
 function byUpdatedDesc(items) {
@@ -958,7 +1038,8 @@ function render() {
     ...mapEdges.edges.map(edge => make("line", {
       x1: edge.x1, y1: edge.y1, x2: edge.x2, y2: edge.y2,
       className: edge.inferred ? "inferred" : null,
-      "data-x1": edge.x1, "data-y1": edge.y1, "data-x2": edge.x2, "data-y2": edge.y2
+      "data-x1": edge.x1, "data-y1": edge.y1, "data-x2": edge.x2, "data-y2": edge.y2,
+      "data-from": edge.x1 + "," + edge.y1, "data-to": edge.x2 + "," + edge.y2
     }))
   );
   const nodes = visibleNodes.map(item => {
@@ -970,6 +1051,7 @@ function render() {
       style: "left:" + item.x + "%;top:" + item.y + "%;",
       "data-x": item.x,
       "data-y": item.y,
+      "data-node-key": item.x + "," + item.y,
       title: item.label + " — " + state.state + " at " + whenText + " (" + ageText + ")"
     };
     if (item.href) {
@@ -1002,7 +1084,7 @@ function render() {
     make("div", { className: "map", style: "--map-height:" + graphRelativeMapHeight(visibleNodes) + "px;" }, svg, ...nodes),
     legend,
     hideStale ? hiddenStaleNote(stale.map) : null,
-    make("p", { className: "small", text: "Dashed frames and C badges group deterministic coordinate-based clusters into padded bands; nodes stay vertically ordered and edges still follow stored links." }),
+    make("p", { className: "small", text: "Dashed frames and C badges group deterministic coordinate-based clusters into padded blocks that wrap left to right, top to bottom; nodes wrap the same way, edges still follow stored links, and hovering or focusing a node highlights its edges." }),
     mapEdges.inferredCount ? make("p", { className: "small", text: "Dashed edges are inferred links; the data has no direct edge between those nodes." }) : null,
     make("p", { className: "small", text: d.map.legend })
   );
@@ -1024,6 +1106,7 @@ function render() {
     summary.addEventListener("click", () => pauseUiRefresh());
   });
   fitMapNodes(visibleNodes);
+  armMapHighlights(root.querySelector(".map"));
   restoreViewState(state);
 }
 function refreshAgo() {
