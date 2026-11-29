@@ -36,7 +36,7 @@ Serves the bundled dashboard at `http://127.0.0.1:4173/`. The view is bound to l
 
 The full dashboard combines the current moment, run state, outbound approval gate, timeline, thread map, and result/surface tabs in one loopback-only view. The thread map groups nearby nodes with deterministic coordinate-based k-means clusters; each cluster is shown as a padded, labelled band with a dashed frame, `C` badge, and legend entry.
 
-![Full research observatory dashboard](observatory.png)
+![Full research observatory dashboard](observatory-enforcement-channel-matrix.png)
 
 ## Check
 
