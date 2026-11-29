@@ -395,8 +395,8 @@ function buildMapEdges(d, visibleNodes, hideStale) {
 const MAP_STEP = 16;
 const MAP_GAP = 5;
 const MAP_PAD = 6;
-const MAP_MIN_HEIGHT = 420;
-const MAP_MAX_HEIGHT = 1400;
+const MAP_MIN_HEIGHT = 560;
+const MAP_MAX_HEIGHT = 1800;
 const MAP_CLUSTER_MAX = 8;
 const CLUSTER_COLORS = ["#8fc1e3", "#7fbf95", "#e0b45b", "#c08383", "#b9a5d8", "#79b8b0", "#d6a86e", "#a9c27a"];
 function mapNodePoint(node) {
@@ -478,27 +478,24 @@ function kMeansPreferredPositions(nodes, width, height) {
   const { clusters } = kMeansClusters(items);
   const layout = new Map();
   if (!clusters.length) return layout;
-  const columns = Math.max(1, Math.ceil(Math.sqrt(clusters.length)));
+  const columns = Math.min(clusters.length, Math.max(1, Math.floor(width / 210)));
   const rows = Math.max(1, Math.ceil(clusters.length / columns));
+  const laneHeight = height / rows;
+  const maxClusterSize = clusters.reduce((max, cluster) => Math.max(max, cluster.length), 1);
+  const slotHeight = Math.max(34, Math.min(58, (laneHeight - 52) / maxClusterSize));
   clusters.forEach((cluster, clusterIndex) => {
     const clusterColumn = clusterIndex % columns;
     const clusterRow = Math.floor(clusterIndex / columns);
     const centerX = width * (clusterColumn + 0.5) / columns;
-    const centerY = height * (clusterRow + 0.5) / rows;
-    const innerColumns = Math.max(1, Math.ceil(Math.sqrt(cluster.length)));
-    const innerRows = Math.max(1, Math.ceil(cluster.length / innerColumns));
-    const slotWidth = Math.max(28, width / (columns * innerColumns) * 0.8);
-    const slotHeight = Math.max(30, height / (rows * innerRows) * 0.8);
+    const laneTop = clusterRow * laneHeight;
     const ordered = cluster.slice().sort((a, b) => {
       const rank = item => (typeof item.getAttribute === "function" && (item.getAttribute("class") || "").includes("current")) ? 0 : 1;
       return rank(a) - rank(b) || a.point.y - b.point.y || a.point.x - b.point.x;
     });
     ordered.forEach((item, index) => {
-      const column = index % innerColumns;
-      const row = Math.floor(index / innerColumns);
       layout.set(item.node, {
-        x: centerX + (column - (innerColumns - 1) / 2) * slotWidth,
-        y: centerY + (row - (innerRows - 1) / 2) * slotHeight,
+        x: centerX,
+        y: laneTop + 26 + index * slotHeight,
         cluster: clusterIndex
       });
     });
@@ -506,10 +503,9 @@ function kMeansPreferredPositions(nodes, width, height) {
   return layout;
 }
 function graphRelativeMapHeight(nodes) {
-  const count = mapClusterCount(nodes);
-  const columns = Math.max(1, Math.ceil(Math.sqrt(count)));
-  const rows = Math.max(1, Math.ceil(count / columns));
-  const height = Math.max(MAP_MIN_HEIGHT, rows * 170 + Math.sqrt(Math.max(1, (nodes || []).length)) * 36 + MAP_PAD * 2);
+  const { clusters } = kMeansClusters(nodes || []);
+  const maxClusterSize = clusters.reduce((max, cluster) => Math.max(max, cluster.length), 1);
+  const height = Math.max(MAP_MIN_HEIGHT, maxClusterSize * 52 + MAP_PAD * 2 + 40);
   return Math.round(Math.min(MAP_MAX_HEIGHT, height));
 }
 function clampMapCenter(x, y, width, height, nodeWidth, nodeHeight) {
@@ -1027,7 +1023,7 @@ function render() {
     make("span", {}, "🗺️ Thread map — k-means layout (" + clusterLabel + ") ", asOf("as of", d.map.asOf, d.map.display)),
     make("div", { className: "map", style: "--map-height:" + graphRelativeMapHeight(visibleNodes) + "px;" }, svg, ...nodes),
     hideStale ? hiddenStaleNote(stale.map) : null,
-    make("p", { className: "small", text: "Dashed frames and C labels mark deterministic coordinate-based clusters; edges still follow stored links." }),
+    make("p", { className: "small", text: "Dashed frames and C labels mark deterministic coordinate-based clusters shown as vertical lanes; edges still follow stored links." }),
     mapEdges.inferredCount ? make("p", { className: "small", text: "Dashed edges are inferred links; the data has no direct edge between those nodes." }) : null,
     make("p", { className: "small", text: d.map.legend })
   );

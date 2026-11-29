@@ -61,10 +61,12 @@ test("bundled view serves the dashboard and data.js on loopback", async () => {
     assert.match(html, /function kMeansClusters\(nodes\)/);
     assert.match(html, /function kMeansPreferredPositions\(nodes, width, height\)/);
     assert.match(html, /const layout = kMeansPreferredPositions\(nodes, width, height\)/);
+    assert.match(html, /const columns = Math\.min\(clusters\.length, Math\.max\(1, Math\.floor\(width \/ 210\)\)\);/);
+    assert.match(html, /const maxClusterSize = clusters\.reduce\(\(max, cluster\) => Math\.max\(max, cluster\.length\), 1\);/);
     assert.match(html, /className: "cluster-area"/);
     assert.match(html, /className: "cluster-badge"/);
     assert.match(html, /Thread map — k-means layout/);
-    assert.match(html, /Dashed frames and C labels mark deterministic coordinate-based clusters/);
+    assert.match(html, /Dashed frames and C labels mark deterministic coordinate-based clusters shown as vertical lanes/);
     assert.match(html, /--map-height:/);
     assert.match(html, /className: "header-brand"/);
     assert.match(html, /src: "\/logo_naked1\.png", alt: "WCGW Software logo"/);
