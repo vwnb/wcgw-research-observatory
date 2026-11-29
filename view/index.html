@@ -2,7 +2,6 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="refresh" content="5">
 <title>WCGW Software research observatory</title>
 <style>
   :root {
@@ -91,7 +90,7 @@
   .card-more-body { margin-top: 6px; }
   code { color: var(--accent); }
   a { color: var(--accent); }
-  .map { position: relative; height: 680px; border: 1px solid var(--line); background: var(--panel); overflow: hidden; }
+  .map { position: relative; height: var(--map-height, 680px); border: 1px solid var(--line); background: var(--panel); overflow: hidden; }
   .map-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .map-lines line { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .map-lines line.inferred { stroke: var(--stale); stroke-dasharray: 3 4; opacity: 0.55; }
@@ -168,6 +167,7 @@
   }
   .stale-toggle { white-space: nowrap; }
   .stale-toggle[aria-pressed="true"] { border-color: var(--stale); color: var(--stale); }
+  .refresh-status { color: var(--muted); font-family: var(--mono); font-size: 0.85em; }
   .hidden-stale { grid-column: 1 / -1; font-size: 12px; color: var(--stale); }
 </style>
 </head>
@@ -177,6 +177,9 @@
 const STORAGE_KEY = "activity-observatory-approval-gate-v1";
 const TAB_KEY = "activity-observatory-tabs-v1";
 const STALE_KEY = "activity-observatory-hide-stale-v1";
+const UI_PAUSE_MS = 15000;
+let refreshPausedUntil = 0;
+let pointerPaused = false;
 const svgTags = new Set(["svg", "line"]);
 function make(tag, attrs, ...children) {
   const node = svgTags.has(tag)
@@ -375,6 +378,20 @@ function buildMapEdges(d, visibleNodes, hideStale) {
 const MAP_STEP = 16;
 const MAP_GAP = 5;
 const MAP_PAD = 6;
+const MAP_MIN_HEIGHT = 420;
+const MAP_MAX_HEIGHT = 1400;
+function graphYBounds(nodes) {
+  const ys = (nodes || []).map(node => Number(node && node.y)).filter(Number.isFinite);
+  if (!ys.length) return [0, 100];
+  return [Math.min(...ys), Math.max(...ys)];
+}
+function graphRelativeMapHeight(nodes) {
+  const [minY, maxY] = graphYBounds(nodes);
+  const span = maxY - minY;
+  const rows = Math.max(1, (nodes || []).length);
+  const height = Math.max(MAP_MIN_HEIGHT, span * 8 + Math.sqrt(rows) * 48 + MAP_PAD * 2);
+  return Math.round(Math.min(MAP_MAX_HEIGHT, height));
+}
 function clampMapCenter(x, y, width, height, nodeWidth, nodeHeight) {
   const minX = MAP_PAD + nodeWidth / 2;
   const minY = MAP_PAD + nodeHeight / 2;
@@ -419,6 +436,8 @@ function fitMapNodes() {
   const height = map.clientHeight;
   const nodes = Array.from(map.querySelectorAll(".node"));
   if (!nodes.length) return;
+  const [minY, maxY] = graphYBounds(nodes.map(node => ({ y: node.getAttribute("data-y") })));
+  const ySpan = maxY - minY || 1;
   const ordered = nodes.slice().sort((a, b) => {
     const rank = node => (node.getAttribute("class") || "").includes("current") ? 0 : 1;
     return rank(a) - rank(b);
@@ -427,7 +446,10 @@ function fitMapNodes() {
   const byOrigin = new Map();
   ordered.forEach(node => {
     const originX = Number(node.getAttribute("data-x")) / 100 * width;
-    const originY = Number(node.getAttribute("data-y")) / 100 * height;
+    const rawY = Number(node.getAttribute("data-y"));
+    const originY = Number.isFinite(rawY)
+      ? MAP_PAD + (rawY - minY) / ySpan * Math.max(0, height - MAP_PAD * 2)
+      : height / 2;
     const nodeWidth = node.offsetWidth || 0;
     const nodeHeight = node.offsetHeight || 0;
     const spot = findMapSpot(originX, originY, nodeWidth, nodeHeight, width, height, placed);
@@ -450,6 +472,16 @@ function fitMapNodes() {
       line.setAttribute(end[3], node.getAttribute("data-fit-y"));
     });
   });
+}
+function byUpdatedDesc(items) {
+  return (items || [])
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      const aTime = Date.parse(a.item.updated || a.item.at || 0) || 0;
+      const bTime = Date.parse(b.item.updated || b.item.at || 0) || 0;
+      return bTime - aTime || a.index - b.index;
+    })
+    .map(({ item }) => item);
 }
 function freshnessCounts(items, basis) {
   const counts = { active: 0, idle: 0, stale: 0 };
@@ -515,7 +547,7 @@ function tabsSection(d, resultsGrid, surfaceGrid) {
     results: make("div", { className: "tab-panel", id: "panel-results", role: "tabpanel", "aria-labelledby": "tab-results" }, resultsGrid)
   };
   let buttons = [];
-  function activate(key) {
+  function activate(key, interactive) {
     buttons.forEach(button => {
       const on = button.getAttribute("data-tab") === key;
       button.classList.toggle("selected", on);
@@ -524,6 +556,7 @@ function tabsSection(d, resultsGrid, surfaceGrid) {
     });
     Object.keys(panels).forEach(panelKey => { panels[panelKey].hidden = panelKey !== key; });
     setTab(key);
+    if (interactive) pauseUiRefresh();
   }
   buttons = order.map(key => {
     const button = make("button", {
@@ -540,7 +573,7 @@ function tabsSection(d, resultsGrid, surfaceGrid) {
       make("span", { className: "tab-label", text: labels[key] }),
       make("span", { className: "tab-meta", text: meta[key] })
     );
-    button.addEventListener("click", () => activate(key));
+    button.addEventListener("click", () => activate(key, true));
     button.addEventListener("keydown", event => {
       const index = order.indexOf(key);
       let next = null;
@@ -550,7 +583,7 @@ function tabsSection(d, resultsGrid, surfaceGrid) {
       else if (event.key === "End") next = order.length - 1;
       if (next === null) return;
       event.preventDefault();
-      activate(order[next]);
+      activate(order[next], true);
       buttons[next].focus();
     });
     return button;
@@ -664,9 +697,9 @@ function gateSection(data) {
       ));
     }
     if (action.status === "prepared" || action.status === "draft") {
-      const approve = make("button", { className: "approve", type: "button", text: "Approve" });
-      const reject = make("button", { className: "reject", type: "button", text: "Reject" });
-      const copy = make("button", { type: "button", text: "Copy phrase" });
+      const approve = make("button", { className: "approve", type: "button", "data-state-key": "approve-" + action.id, text: "Approve" });
+      const reject = make("button", { className: "reject", type: "button", "data-state-key": "reject-" + action.id, text: "Reject" });
+      const copy = make("button", { type: "button", "data-state-key": "copy-" + action.id, text: "Copy phrase" });
       if (!action.phrase) copy.disabled = true;
       if (decision && decision.decision === "approved") approve.disabled = true;
       if (decision && decision.decision === "rejected") reject.disabled = true;
@@ -684,15 +717,15 @@ function gateSection(data) {
     }
     return make("div", { className: "gate-item" }, ...children);
   });
-  const writeIndex = make("details", { className: "write-index", open: hasWaiting ? true : null },
-    make("summary", { text: hasWaiting ? "Outbound writes index — " + waiting.length + " waiting" : "Outbound writes index — nothing waiting; show history" }),
+  const writeIndex = make("details", { className: "write-index", "data-state-key": "outbound-writes-index", open: hasWaiting ? true : null },
+    make("summary", { "data-state-key": "outbound-writes-index-summary", text: hasWaiting ? "Outbound writes index — " + waiting.length + " waiting" : "Outbound writes index — nothing waiting; show history" }),
     make("p", { className: "small", text: "Sent/applied writes and pending drafts; links are shown where a public artifact exists." }),
     writeList
   );
   const gateBody = hasWaiting
     ? make("div", { className: "gate" }, ...items)
-    : make("details", { className: "gate" },
-        make("summary", { text: "No approvals waiting — show write history" }),
+    : make("details", { className: "gate", "data-state-key": "gate-history" },
+        make("summary", { "data-state-key": "gate-history-summary", text: "No approvals waiting — show write history" }),
         ...items
       );
   return titledSection(
@@ -708,7 +741,43 @@ function timelineItem(item) {
     " ", stamp(item.at, item.display), " " + item.text
   );
 }
+function captureViewState() {
+  const root = document.getElementById("root");
+  if (!root) return null;
+  const details = [];
+  root.querySelectorAll("details").forEach((node, index) => {
+    details.push([node.getAttribute("data-state-key") || String(index), node.open]);
+  });
+  const active = document.activeElement;
+  const focusKey = active && active.getAttribute ? (active.getAttribute("data-state-key") || active.id || null) : null;
+  const selection = active && typeof active.selectionStart === "number"
+    ? { start: active.selectionStart, end: active.selectionEnd }
+    : null;
+  return { details, focusKey, selection, scrollX: window.scrollX || 0, scrollY: window.scrollY || 0 };
+}
+function restoreViewState(state) {
+  if (!state) return;
+  const root = document.getElementById("root");
+  if (!root) return;
+  root.querySelectorAll("details").forEach((node, index) => {
+    const key = node.getAttribute("data-state-key") || String(index);
+    const saved = state.details.find(entry => entry[0] === key);
+    if (saved) node.open = saved[1];
+  });
+  if (state.focusKey) {
+    const target = Array.from(root.querySelectorAll("[data-state-key], [id]"))
+      .find(node => node.getAttribute("data-state-key") === state.focusKey || node.id === state.focusKey);
+    if (target && target.focus) {
+      target.focus({ preventScroll: true });
+      if (state.selection && target.setSelectionRange) {
+        try { target.setSelectionRange(state.selection.start, state.selection.end); } catch (_) {}
+      }
+    }
+  }
+  if (window.scrollTo) window.scrollTo(state.scrollX, state.scrollY);
+}
 function render() {
+  const state = captureViewState();
   const d = window.AGENT_ACTIVITY_DATA;
   if (!d) return;
   document.title = d.title;
@@ -723,6 +792,7 @@ function render() {
   const staleToggle = make("button", {
     className: "stale-toggle",
     type: "button",
+    "data-state-key": "stale-toggle",
     "aria-pressed": String(hideStale),
     text: (hideStale ? "Show stale" : "Hide stale") + " (" + totalStale + ")"
   });
@@ -739,7 +809,7 @@ function render() {
         )
       )
     ),
-    make("div", { className: "small" }, "Clock: ", make("span", { id: "clock" }), " ", staleToggle)
+    make("div", { className: "small" }, "Clock: ", make("span", { id: "clock" }), make("span", { id: "refresh-status", className: "refresh-status" }), " ", staleToggle)
   );
   const now = make("div", { className: "now" },
     make("div", { className: "label", text: "Current moment" }),
@@ -764,12 +834,12 @@ function render() {
     make("span", {}, "⏱️ Moment-by-moment ", make("span", { className: "stamp", text: "active + last done; earlier moments folded" })),
     make("ol", { className: "timeline" }, ...visibleMoments.map(timelineItem)),
     hideStale ? hiddenStaleNote(stale.timeline) : null,
-    make("details", { className: "timeline-more" },
-      make("summary", { text: "Earlier moments (" + earlierMoments.length + ")" }),
+    make("details", { className: "timeline-more", "data-state-key": "earlier-moments" },
+      make("summary", { "data-state-key": "earlier-moments-summary", text: "Earlier moments (" + earlierMoments.length + ")" }),
       make("ol", { className: "timeline" }, ...earlierMoments.map(timelineItem))
     )
   );
-  const visibleResults = hideStale ? d.cards.filter(item => !isStale(item, d.cardMeta)) : d.cards;
+  const visibleResults = byUpdatedDesc(hideStale ? d.cards.filter(item => !isStale(item, d.cardMeta)) : d.cards);
   const resultsGrid = make("div", { className: "grid" }, ...visibleResults.map(item => statusCard(item, d, d.cardMeta)), hideStale ? hiddenStaleNote(stale.results) : null);
   const visibleNodes = hideStale ? d.map.nodes.filter(item => !isStale(item, d.map.freshness)) : d.map.nodes;
   const mapEdges = buildMapEdges(d, visibleNodes, hideStale);
@@ -808,12 +878,12 @@ function render() {
   });
   const map = titledSection(
     make("span", {}, "🗺️ Thread map — locations in play ", asOf("as of", d.map.asOf, d.map.display)),
-    make("div", { className: "map" }, svg, ...nodes),
+    make("div", { className: "map", style: "--map-height:" + graphRelativeMapHeight(visibleNodes) + "px;" }, svg, ...nodes),
     hideStale ? hiddenStaleNote(stale.map) : null,
     mapEdges.inferredCount ? make("p", { className: "small", text: "Dashed edges are inferred links; the data has no direct edge between those nodes." }) : null,
     make("p", { className: "small", text: d.map.legend })
   );
-  const visibleSurface = hideStale ? d.surface.cards.filter(item => !isStale(item, d.surface)) : d.surface.cards;
+  const visibleSurface = byUpdatedDesc(hideStale ? d.surface.cards.filter(item => !isStale(item, d.surface)) : d.surface.cards);
   const surfaceGrid = make("div", { className: "grid" }, ...visibleSurface.map(item => statusCard(item, d)), hideStale ? hiddenStaleNote(stale.surface) : null);
   const tabs = tabsSection(d, resultsGrid, surfaceGrid);
   const footer = make("footer", { className: "small" },
@@ -827,7 +897,11 @@ function render() {
     ));
   }
   root.replaceChildren(...children);
+  root.querySelectorAll("details > summary").forEach(summary => {
+    summary.addEventListener("click", () => pauseUiRefresh());
+  });
   fitMapNodes();
+  restoreViewState(state);
 }
 function refreshAgo() {
   const nowMs = Date.now();
@@ -838,21 +912,76 @@ function refreshAgo() {
 }
 function tick() {
   const clock = document.getElementById("clock");
-  if (clock) clock.textContent = localStampText(new Date());
+  const clockText = localStampText(new Date());
+  if (clock && clock.textContent !== clockText) clock.textContent = clockText;
   refreshAgo();
+  updateRefreshStatus();
+}
+let currentDataText = "";
+let loadingData = false;
+function uiPaused() {
+  return pointerPaused || Date.now() < refreshPausedUntil;
+}
+function updateRefreshStatus() {
+  const node = document.getElementById("refresh-status");
+  if (!node) return;
+  const next = uiPaused() ? " · UI refresh paused" : " · UI refresh live";
+  if (node.textContent !== next) node.textContent = next;
+}
+function pauseUiRefresh() {
+  refreshPausedUntil = Date.now() + UI_PAUSE_MS;
+  updateRefreshStatus();
+}
+function setPointerPaused(value) {
+  pointerPaused = value;
+  if (!value) refreshPausedUntil = 0;
+  updateRefreshStatus();
+}
+function armUiPause() {
+  const root = document.getElementById("root");
+  if (root) {
+    root.addEventListener("mouseenter", () => setPointerPaused(true));
+    root.addEventListener("mouseleave", () => setPointerPaused(false));
+  }
+  document.addEventListener("pointerdown", pauseUiRefresh, { passive: true });
+  document.addEventListener("keydown", pauseUiRefresh);
+  document.addEventListener("wheel", pauseUiRefresh, { passive: true });
+  document.addEventListener("touchstart", pauseUiRefresh, { passive: true });
+}
+function parseDataText(text) {
+  const marker = "window.AGENT_ACTIVITY_DATA = ";
+  const start = text.indexOf(marker);
+  if (start < 0) throw new Error("missing data assignment");
+  const json = text.slice(start + marker.length).trim().replace(/;\s*$/, "");
+  const data = JSON.parse(json);
+  if (!data || typeof data !== "object") throw new Error("invalid data payload");
+  return data;
+}
+async function refreshData() {
+  if (uiPaused()) return;
+  if (loadingData) return;
+  loadingData = true;
+  try {
+    const response = await fetch("./data.js?cb=" + Date.now(), { cache: "no-store" });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const text = await response.text();
+    if (text === currentDataText) return;
+    const data = parseDataText(text);
+    if (uiPaused()) return;
+    currentDataText = text;
+    window.AGENT_ACTIVITY_DATA = data;
+    render();
+  } catch (_) {
+    if (!currentDataText) document.getElementById("root").textContent = "Could not load ./data.js";
+  } finally {
+    loadingData = false;
+  }
 }
 function load() {
-  const script = document.createElement("script");
-  script.src = "./data.js?cb=" + Date.now();
-  script.onload = () => {
-    render();
-    tick();
-    setInterval(tick, 1000);
-  };
-  script.onerror = () => {
-    document.getElementById("root").textContent = "Could not load ./data.js";
-  };
-  document.head.appendChild(script);
+  armUiPause();
+  refreshData();
+  setInterval(tick, 1000);
+  setInterval(refreshData, 3000);
 }
 if (window.addEventListener) window.addEventListener("resize", fitMapNodes);
 load();
