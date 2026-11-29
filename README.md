@@ -34,6 +34,10 @@ npm run view
 
 Serves the bundled dashboard at `http://127.0.0.1:4173/`. The view is bound to loopback only. It exposes `/data.js` from `OBSERVATORY_DATA_FILE`, falling back to `./data.js` and then `fixtures/data.js`. Set `OBSERVATORY_VIEW_PORT` to use another port. The view performs no outbound network calls.
 
+The thread map groups nearby nodes with deterministic coordinate-based k-means clusters. Each cluster is shown as a labelled vertical lane, marked with a dashed frame and `C` badge; edges still follow stored links.
+
+![Current thread map](thread-map.png)
+
 ## Check
 
 ```sh
