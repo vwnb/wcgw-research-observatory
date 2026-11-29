@@ -91,11 +91,27 @@
   code { color: var(--accent); }
   a { color: var(--accent); }
   .map { position: relative; height: var(--map-height, 680px); border: 1px solid var(--line); background: var(--panel); overflow: hidden; }
-  .map-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .map-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
   .map-lines line { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .map-lines line.inferred { stroke: var(--stale); stroke-dasharray: 3 4; opacity: 0.55; }
+  .cluster-area {
+    position: absolute;
+    z-index: 1;
+    border: 1px dashed var(--cluster-color);
+    background: color-mix(in srgb, var(--cluster-color) 9%, transparent);
+    pointer-events: none;
+  }
+  .cluster-area span {
+    position: absolute;
+    top: 3px;
+    left: 6px;
+    font: 10px var(--mono);
+    letter-spacing: 0.04em;
+    color: var(--cluster-color);
+  }
   .node {
     position: absolute;
+    z-index: 3;
     transform: translate(-50%, -50%);
     border: 1px solid var(--line);
     background: var(--bg);
@@ -114,6 +130,7 @@
   .node-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--stale); margin-right: 5px; }
   .node.active .node-dot { background: var(--active); box-shadow: 0 0 7px var(--active); }
   .node.idle .node-dot { background: var(--idle); box-shadow: 0 0 7px var(--idle); }
+  .cluster-badge { display: inline-block; margin-right: 5px; padding: 0 3px; font: 10px var(--mono); border: 1px solid var(--cluster-color); color: var(--cluster-color); }
   .node-when { display: block; margin-left: 12px; font-size: 11px; color: var(--muted); }
   .here { color: var(--accent); font-size: 11px; margin-left: 6px; }
   .gate { border: 1px solid var(--line); background: var(--panel); padding: 12px; }
@@ -380,16 +397,119 @@ const MAP_GAP = 5;
 const MAP_PAD = 6;
 const MAP_MIN_HEIGHT = 420;
 const MAP_MAX_HEIGHT = 1400;
-function graphYBounds(nodes) {
-  const ys = (nodes || []).map(node => Number(node && node.y)).filter(Number.isFinite);
-  if (!ys.length) return [0, 100];
-  return [Math.min(...ys), Math.max(...ys)];
+const MAP_CLUSTER_MAX = 8;
+const CLUSTER_COLORS = ["#8fc1e3", "#7fbf95", "#e0b45b", "#c08383", "#b9a5d8", "#79b8b0", "#d6a86e", "#a9c27a"];
+function mapNodePoint(node) {
+  const read = key => {
+    const value = typeof node.getAttribute === "function" ? node.getAttribute(key) : node && node[key];
+    const number = Number(value);
+    return Number.isFinite(number) ? number : 0;
+  };
+  return { x: read("data-x"), y: read("data-y") };
+}
+function mapPointDistance(a, b) {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return dx * dx + dy * dy;
+}
+function mapClusterCount(nodes) {
+  const size = (nodes || []).length;
+  if (size <= 6) return 1;
+  return Math.max(2, Math.min(MAP_CLUSTER_MAX, Math.ceil(Math.sqrt(size / 3))));
+}
+function kMeansClusters(nodes) {
+  const items = Array.from(nodes || []).map((node, index) => ({ node, index, point: mapNodePoint(node) }));
+  if (!items.length) return { clusters: [], assignments: new Map() };
+  const count = mapClusterCount(items);
+  const centroids = [{ ...items[0].point }];
+  while (centroids.length < count) {
+    let best = null;
+    items.forEach(item => {
+      const nearest = Math.min(...centroids.map(centroid => mapPointDistance(item.point, centroid)));
+      if (!best || nearest > best.distance || (nearest === best.distance && item.index < best.index)) {
+        best = { point: { ...item.point }, distance: nearest, index: item.index };
+      }
+    });
+    if (!best || best.distance === 0) break;
+    centroids.push(best.point);
+  }
+  let assignments = items.map(() => 0);
+  for (let iteration = 0; iteration < 12; iteration += 1) {
+    let changed = false;
+    items.forEach((item, index) => {
+      let bestIndex = 0;
+      let bestDistance = Infinity;
+      centroids.forEach((centroid, centroidIndex) => {
+        const distance = mapPointDistance(item.point, centroid);
+        if (distance < bestDistance || (distance === bestDistance && centroidIndex < bestIndex)) {
+          bestDistance = distance;
+          bestIndex = centroidIndex;
+        }
+      });
+      if (assignments[index] !== bestIndex) {
+        assignments[index] = bestIndex;
+        changed = true;
+      }
+    });
+    const sums = centroids.map(() => ({ x: 0, y: 0, count: 0 }));
+    items.forEach((item, index) => {
+      const sum = sums[assignments[index]];
+      sum.x += item.point.x;
+      sum.y += item.point.y;
+      sum.count += 1;
+    });
+    sums.forEach((sum, index) => {
+      if (sum.count) centroids[index] = { x: sum.x / sum.count, y: sum.y / sum.count };
+    });
+    if (!changed) break;
+  }
+  const grouped = centroids.map(() => []);
+  items.forEach((item, index) => grouped[assignments[index]].push(item));
+  const clusters = grouped
+    .map((clusterItems, index) => ({ items: clusterItems, centroid: centroids[index] }))
+    .filter(cluster => cluster.items.length)
+    .sort((a, b) => a.centroid.x - b.centroid.x || a.centroid.y - b.centroid.y);
+  const assignmentsByNode = new Map();
+  clusters.forEach((cluster, index) => cluster.items.forEach(item => assignmentsByNode.set(item.node, index)));
+  return { clusters: clusters.map(cluster => cluster.items), assignments: assignmentsByNode };
+}
+function kMeansPreferredPositions(nodes, width, height) {
+  const items = Array.from(nodes || []);
+  const { clusters } = kMeansClusters(items);
+  const layout = new Map();
+  if (!clusters.length) return layout;
+  const columns = Math.max(1, Math.ceil(Math.sqrt(clusters.length)));
+  const rows = Math.max(1, Math.ceil(clusters.length / columns));
+  clusters.forEach((cluster, clusterIndex) => {
+    const clusterColumn = clusterIndex % columns;
+    const clusterRow = Math.floor(clusterIndex / columns);
+    const centerX = width * (clusterColumn + 0.5) / columns;
+    const centerY = height * (clusterRow + 0.5) / rows;
+    const innerColumns = Math.max(1, Math.ceil(Math.sqrt(cluster.length)));
+    const innerRows = Math.max(1, Math.ceil(cluster.length / innerColumns));
+    const slotWidth = Math.max(28, width / (columns * innerColumns) * 0.8);
+    const slotHeight = Math.max(30, height / (rows * innerRows) * 0.8);
+    const ordered = cluster.slice().sort((a, b) => {
+      const rank = item => (typeof item.getAttribute === "function" && (item.getAttribute("class") || "").includes("current")) ? 0 : 1;
+      return rank(a) - rank(b) || a.point.y - b.point.y || a.point.x - b.point.x;
+    });
+    ordered.forEach((item, index) => {
+      const column = index % innerColumns;
+      const row = Math.floor(index / innerColumns);
+      layout.set(item.node, {
+        x: centerX + (column - (innerColumns - 1) / 2) * slotWidth,
+        y: centerY + (row - (innerRows - 1) / 2) * slotHeight,
+        cluster: clusterIndex
+      });
+    });
+  });
+  return layout;
 }
 function graphRelativeMapHeight(nodes) {
-  const [minY, maxY] = graphYBounds(nodes);
-  const span = maxY - minY;
-  const rows = Math.max(1, (nodes || []).length);
-  const height = Math.max(MAP_MIN_HEIGHT, span * 8 + Math.sqrt(rows) * 48 + MAP_PAD * 2);
+  const count = mapClusterCount(nodes);
+  const columns = Math.max(1, Math.ceil(Math.sqrt(count)));
+  const rows = Math.max(1, Math.ceil(count / columns));
+  const height = Math.max(MAP_MIN_HEIGHT, rows * 170 + Math.sqrt(Math.max(1, (nodes || []).length)) * 36 + MAP_PAD * 2);
   return Math.round(Math.min(MAP_MAX_HEIGHT, height));
 }
 function clampMapCenter(x, y, width, height, nodeWidth, nodeHeight) {
@@ -436,29 +556,53 @@ function fitMapNodes() {
   const height = map.clientHeight;
   const nodes = Array.from(map.querySelectorAll(".node"));
   if (!nodes.length) return;
-  const [minY, maxY] = graphYBounds(nodes.map(node => ({ y: node.getAttribute("data-y") })));
-  const ySpan = maxY - minY || 1;
+  map.querySelectorAll(".cluster-area").forEach(area => area.remove());
+  const layout = kMeansPreferredPositions(nodes, width, height);
   const ordered = nodes.slice().sort((a, b) => {
     const rank = node => (node.getAttribute("class") || "").includes("current") ? 0 : 1;
     return rank(a) - rank(b);
   });
   const placed = [];
   const byOrigin = new Map();
+  const clusterBounds = new Map();
   ordered.forEach(node => {
-    const originX = Number(node.getAttribute("data-x")) / 100 * width;
-    const rawY = Number(node.getAttribute("data-y"));
-    const originY = Number.isFinite(rawY)
-      ? MAP_PAD + (rawY - minY) / ySpan * Math.max(0, height - MAP_PAD * 2)
-      : height / 2;
+    const preferred = layout.get(node) || { x: width / 2, y: height / 2, cluster: 0 };
     const nodeWidth = node.offsetWidth || 0;
     const nodeHeight = node.offsetHeight || 0;
-    const spot = findMapSpot(originX, originY, nodeWidth, nodeHeight, width, height, placed);
+    const spot = findMapSpot(preferred.x, preferred.y, nodeWidth, nodeHeight, width, height, placed);
+    const cluster = Number.isInteger(preferred.cluster) ? preferred.cluster : 0;
+    const color = CLUSTER_COLORS[cluster % CLUSTER_COLORS.length];
     node.style.left = spot[0] + "px";
     node.style.top = spot[1] + "px";
+    node.style.setProperty("--cluster-color", color);
+    node.setAttribute("data-cluster", String(cluster + 1));
+    const badge = node.querySelector(".cluster-badge");
+    if (badge) badge.textContent = "C" + (cluster + 1);
     node.setAttribute("data-fit-x", String(spot[0] / width * 100));
     node.setAttribute("data-fit-y", String(spot[1] / height * 100));
     placed.push({ x: spot[0], y: spot[1], w: nodeWidth, h: nodeHeight });
     byOrigin.set(node.getAttribute("data-x") + "," + node.getAttribute("data-y"), node);
+    const bounds = clusterBounds.get(cluster) || { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    bounds.left = Math.min(bounds.left, spot[0] - nodeWidth / 2);
+    bounds.top = Math.min(bounds.top, spot[1] - nodeHeight / 2);
+    bounds.right = Math.max(bounds.right, spot[0] + nodeWidth / 2);
+    bounds.bottom = Math.max(bounds.bottom, spot[1] + nodeHeight / 2);
+    clusterBounds.set(cluster, bounds);
+  });
+  clusterBounds.forEach((bounds, cluster) => {
+    const pad = 9;
+    const left = Math.max(0, bounds.left - pad);
+    const top = Math.max(0, bounds.top - pad + 4);
+    const areaWidth = Math.min(width - left, bounds.right - bounds.left + pad * 2);
+    const areaHeight = Math.min(height - top, bounds.bottom - bounds.top + pad * 2);
+    if (areaWidth <= 0 || areaHeight <= 0) return;
+    const color = CLUSTER_COLORS[cluster % CLUSTER_COLORS.length];
+    const area = make("div", {
+      className: "cluster-area",
+      "aria-hidden": "true",
+      style: `--cluster-color:${color};left:${left}px;top:${top}px;width:${areaWidth}px;height:${areaHeight}px`
+    }, make("span", { text: "C" + (cluster + 1) }));
+    map.appendChild(area);
   });
   map.querySelectorAll(".map-lines line").forEach(line => {
     const ends = [
@@ -867,6 +1011,7 @@ function render() {
       attrs.rel = "noopener";
     }
     const children = [
+      make("span", { className: "cluster-badge", "aria-hidden": "true" }),
       make("span", { className: "node-dot", "aria-hidden": "true" }),
       item.label
     ];
@@ -876,10 +1021,13 @@ function render() {
     children.push(when);
     return make(item.tag, attrs, ...children);
   });
+  const clusterCount = mapClusterCount(visibleNodes);
+  const clusterLabel = clusterCount === 1 ? "1 cluster" : clusterCount + " clusters";
   const map = titledSection(
-    make("span", {}, "🗺️ Thread map — locations in play ", asOf("as of", d.map.asOf, d.map.display)),
+    make("span", {}, "🗺️ Thread map — k-means layout (" + clusterLabel + ") ", asOf("as of", d.map.asOf, d.map.display)),
     make("div", { className: "map", style: "--map-height:" + graphRelativeMapHeight(visibleNodes) + "px;" }, svg, ...nodes),
     hideStale ? hiddenStaleNote(stale.map) : null,
+    make("p", { className: "small", text: "Dashed frames and C labels mark deterministic coordinate-based clusters; edges still follow stored links." }),
     mapEdges.inferredCount ? make("p", { className: "small", text: "Dashed edges are inferred links; the data has no direct edge between those nodes." }) : null,
     make("p", { className: "small", text: d.map.legend })
   );
