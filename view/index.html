@@ -109,6 +109,11 @@
     letter-spacing: 0.04em;
     color: var(--cluster-color);
   }
+  .cluster-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0; }
+  .cluster-legend-item { display: inline-flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--muted); }
+  .cluster-legend-swatch { display: inline-block; width: 10px; height: 10px; border: 1px solid var(--cluster-color); background: color-mix(in srgb, var(--cluster-color) 24%, transparent); }
+  .cluster-legend-label { color: var(--fg); }
+  .cluster-legend-count { font-family: var(--mono); }
   .node {
     position: absolute;
     z-index: 3;
@@ -505,8 +510,24 @@ function kMeansPreferredPositions(nodes, width, height) {
 function graphRelativeMapHeight(nodes) {
   const { clusters } = kMeansClusters(nodes || []);
   const maxClusterSize = clusters.reduce((max, cluster) => Math.max(max, cluster.length), 1);
-  const height = Math.max(MAP_MIN_HEIGHT, maxClusterSize * 52 + MAP_PAD * 2 + 40);
+  const height = Math.max(MAP_MIN_HEIGHT, maxClusterSize * 62 + MAP_PAD * 2 + 56);
   return Math.round(Math.min(MAP_MAX_HEIGHT, height));
+}
+function mapClusterLegend(nodes) {
+  const { clusters } = kMeansClusters(nodes || []);
+  return clusters.map((cluster, index) => {
+    const centroid = cluster.reduce((sum, item) => {
+      sum.x += item.point.x;
+      sum.y += item.point.y;
+      return sum;
+    }, { x: 0, y: 0 });
+    centroid.x /= cluster.length;
+    centroid.y /= cluster.length;
+    const representative = cluster.slice().sort((a, b) => mapPointDistance(a.point, centroid) - mapPointDistance(b.point, centroid))[0];
+    const rawLabel = String((representative && representative.node && (representative.node.label || representative.node.title)) || "cluster " + (index + 1));
+    const label = rawLabel.replace(/^[^A-Za-z0-9]+\s*/, "").slice(0, 54);
+    return { index, count: cluster.length, label, color: CLUSTER_COLORS[index % CLUSTER_COLORS.length] };
+  });
 }
 function clampMapCenter(x, y, width, height, nodeWidth, nodeHeight) {
   const minX = MAP_PAD + nodeWidth / 2;
@@ -586,11 +607,12 @@ function fitMapNodes() {
     clusterBounds.set(cluster, bounds);
   });
   clusterBounds.forEach((bounds, cluster) => {
-    const pad = 9;
+    const pad = 14;
+    const labelSpace = 12;
     const left = Math.max(0, bounds.left - pad);
-    const top = Math.max(0, bounds.top - pad + 4);
+    const top = Math.max(0, bounds.top - pad - labelSpace);
     const areaWidth = Math.min(width - left, bounds.right - bounds.left + pad * 2);
-    const areaHeight = Math.min(height - top, bounds.bottom - bounds.top + pad * 2);
+    const areaHeight = Math.min(height - top, bounds.bottom - bounds.top + pad * 2 + labelSpace);
     if (areaWidth <= 0 || areaHeight <= 0) return;
     const color = CLUSTER_COLORS[cluster % CLUSTER_COLORS.length];
     const area = make("div", {
@@ -1019,9 +1041,17 @@ function render() {
   });
   const clusterCount = mapClusterCount(visibleNodes);
   const clusterLabel = clusterCount === 1 ? "1 cluster" : clusterCount + " clusters";
+  const legend = make("div", { className: "cluster-legend", "aria-label": "Cluster legend" }, ...mapClusterLegend(visibleNodes).map(item =>
+    make("span", { className: "cluster-legend-item", style: "--cluster-color:" + item.color + ";" },
+      make("span", { className: "cluster-legend-swatch", "aria-hidden": "true" }),
+      make("span", { className: "cluster-legend-label", text: "C" + (item.index + 1) + " · " + item.label }),
+      make("span", { className: "cluster-legend-count", text: "(" + item.count + ")" })
+    )
+  ));
   const map = titledSection(
     make("span", {}, "🗺️ Thread map — k-means layout (" + clusterLabel + ") ", asOf("as of", d.map.asOf, d.map.display)),
     make("div", { className: "map", style: "--map-height:" + graphRelativeMapHeight(visibleNodes) + "px;" }, svg, ...nodes),
+    legend,
     hideStale ? hiddenStaleNote(stale.map) : null,
     make("p", { className: "small", text: "Dashed frames and C labels mark deterministic coordinate-based clusters shown as vertical lanes; edges still follow stored links." }),
     mapEdges.inferredCount ? make("p", { className: "small", text: "Dashed edges are inferred links; the data has no direct edge between those nodes." }) : null,

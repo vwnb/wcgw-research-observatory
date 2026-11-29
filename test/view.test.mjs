@@ -65,6 +65,12 @@ test("bundled view serves the dashboard and data.js on loopback", async () => {
     assert.match(html, /const maxClusterSize = clusters\.reduce\(\(max, cluster\) => Math\.max\(max, cluster\.length\), 1\);/);
     assert.match(html, /className: "cluster-area"/);
     assert.match(html, /className: "cluster-badge"/);
+    assert.match(html, /const pad = 14;/);
+    assert.match(html, /const labelSpace = 12;/);
+    assert.match(html, /maxClusterSize \* 62 \+ MAP_PAD \* 2 \+ 56/);
+    assert.match(html, /function mapClusterLegend\(nodes\)/);
+    assert.match(html, /className: "cluster-legend"/);
+    assert.match(html, /className: "cluster-legend-swatch"/);
     assert.match(html, /Thread map — k-means layout/);
     assert.match(html, /Dashed frames and C labels mark deterministic coordinate-based clusters shown as vertical lanes/);
     assert.match(html, /--map-height:/);
