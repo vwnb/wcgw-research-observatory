@@ -7,7 +7,7 @@ import readline from "node:readline";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildThreadMap } from "../lib/derive-map.mjs";
-import { crudObservatory, loadData, publishGate, readObservatory, sweepStale, updateBanner, validateData, writeDataAtomic } from "../lib/observatory.mjs";
+import { crudObservatory, deriveMap, loadData, prepareDataForWrite, publishGate, readObservatory, sweepStale, updateBanner, validateData, writeDataAtomic } from "../lib/observatory.mjs";
 import { evaluatePublishGate } from "../lib/publish-gate.mjs";
 import { digestText } from "../lib/util.mjs";
 
@@ -35,6 +35,97 @@ test("load and serialize roundtrip validates", async () => {
     const data = loadData(file);
     await writeDataAtomic(file, data);
     assert.equal(validateData(loadData(file)).ok, true);
+  });
+});
+
+test("observatory writes refresh the thread map deterministically", async () => {
+  await withTempData(async (file) => {
+    const asOf = "2026-11-28T10:05:00Z";
+    await crudObservatory({
+      file,
+      action: "create",
+      collection: "cards",
+      item: { title: "__map_refresh__", text: "temporary card", updated: asOf },
+      reason: "test map refresh",
+      asOf,
+      dryRun: false,
+      confirm: true,
+    });
+    const once = loadData(file);
+    assert.equal(once.snapshot, asOf);
+    assert.equal(once.map.asOf, asOf);
+    assert.ok(once.map.nodes.length > 0);
+    const coordinates = new Set(once.map.nodes.map((node) => `${node.x},${node.y}`));
+    for (const line of once.map.lines) {
+      assert.equal(coordinates.has(`${line[0]},${line[1]}`), true);
+      assert.equal(coordinates.has(`${line[2]},${line[3]}`), true);
+    }
+
+    await crudObservatory({
+      file,
+      action: "update",
+      collection: "cards",
+      key: "__map_refresh__",
+      patch: { text: "updated for refresh" },
+      reason: "test map refresh",
+      asOf,
+      dryRun: false,
+      confirm: true,
+    });
+    const twice = loadData(file);
+    assert.equal(JSON.stringify(twice.map.nodes), JSON.stringify(once.map.nodes));
+    assert.equal(JSON.stringify(twice.map.lines), JSON.stringify(once.map.lines));
+    assert.equal(validateData(twice).ok, true);
+  });
+});
+
+test("write preparation validates the refreshed thread map", async () => {
+  await withTempData(async (file) => {
+    const data = loadData(file);
+    data.snapshot = "not-a-time";
+    data.map.nodes.push({ id: "source-node-no-updated", x: 99991, y: 99992, label: "No updated", tag: "thread", className: "", stale: false });
+    assert.equal(validateData(data).ok, true);
+    assert.throws(() => prepareDataForWrite(data), /validation failed/);
+  });
+});
+
+test("thread map refresh preserves source-owned fields", async () => {
+  await withTempData(async (file) => {
+    const asOf = "2026-11-28T10:06:00Z";
+    const label = "source label ".repeat(20).trim();
+    const item = {
+      id: "source-node-preserve",
+      x: 88881,
+      y: 88882,
+      label,
+      tag: "source-tag",
+      className: "source-class",
+      href: "https://example.com/source-node",
+      updated: asOf,
+      stale: true,
+    };
+
+    await crudObservatory({
+      file,
+      action: "create",
+      collection: "mapNodes",
+      item,
+      reason: "test source field preservation",
+      asOf,
+      dryRun: false,
+      confirm: true,
+    });
+
+    const saved = loadData(file).map.nodes.find((node) => node.id === item.id);
+    assert.ok(saved);
+    assert.equal(saved.label, item.label);
+    assert.equal(saved.tag, item.tag);
+    assert.equal(saved.className, item.className);
+    assert.equal(saved.href, item.href);
+    assert.equal(saved.updated, item.updated);
+    assert.equal(saved.stale, true);
+    assert.equal(saved.x, item.x);
+    assert.equal(saved.y, item.y);
   });
 });
 
@@ -156,6 +247,57 @@ test("stale sweep archives stale items and drops orphan lines", async () => {
     assert.equal(data.map.nodes.some((node) => node.x === -9999 && node.y === -9999), false);
     assert.equal(data.map.lines.some((line) => line[0] === 9999 || line[2] === 9999 || line[0] === -9999 || line[2] === -9999), false);
     assert.equal(data.timeline.some((entry) => entry.id === "stale-consolidation-2026-11-28T10:00:00Z"), true);
+    assert.equal(validateData(data).ok, true);
+  });
+});
+
+test("thread map merge adds each derived line once", async () => {
+  await withTempData(async (file) => {
+    const args = {
+      file,
+      mode: "merge",
+      sourceData: [
+        { id: "merge-root", title: "Merge root", surface: "Test", updated: "2026-11-28T09:00:00Z" },
+        { id: "merge-child", parentId: "merge-root", title: "Merge child", surface: "Test", updated: "2026-11-28T09:01:00Z" },
+      ],
+      spacingX: 1000,
+      spacingY: 1000,
+      reason: "test derived line merge",
+      asOf: "2026-11-28T09:02:00Z",
+      dryRun: false,
+      confirm: true,
+    };
+    const before = loadData(file).map.lines.length;
+    const first = await deriveMap(args);
+    assert.equal(first.counts.lines, 1);
+    assert.equal(loadData(file).map.lines.length, before + 1);
+    await deriveMap(args);
+    assert.equal(loadData(file).map.lines.length, before + 1);
+    assert.equal(validateData(loadData(file)).ok, true);
+  });
+});
+
+test("explicit derived map writes keep their own layout", async () => {
+  await withTempData(async (file) => {
+    const asOf = "2026-11-28T09:03:00Z";
+    await deriveMap({
+      file,
+      mode: "replace",
+      sourceData: [{ id: "replace-root", title: "Replace root", surface: "Test", updated: asOf }],
+      spacingX: 77,
+      spacingY: 11,
+      reason: "test derived replace",
+      asOf,
+      dryRun: false,
+      confirm: true,
+    });
+    const data = loadData(file);
+    assert.equal(data.map.nodes.length, 1);
+    assert.equal(data.map.nodes[0].x, 0);
+    assert.equal(data.map.nodes[0].y, 0);
+    assert.equal(data.map.nodes[0].label, "Test / Replace root");
+    assert.equal(data.map.lines.length, 0);
+    assert.equal(data.map.asOf, asOf);
     assert.equal(validateData(data).ok, true);
   });
 });

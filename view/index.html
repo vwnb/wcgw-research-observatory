@@ -1092,8 +1092,7 @@ function render() {
   const surfaceGrid = make("div", { className: "grid" }, ...visibleSurface.map(item => statusCard(item, d)), hideStale ? hiddenStaleNote(stale.surface) : null);
   const tabs = tabsSection(d, resultsGrid, surfaceGrid);
   const footer = make("footer", { className: "small" },
-    "Last rewritten ", stamp(d.footer.rewritten, d.footer.rewritten),
-    " · Source: " + d.footer.source + " · " + d.footer.caution
+    "Source: " + d.footer.source + " · " + d.footer.caution
   );
   const children = [header, now, gateSection(d.outbound), run, map, timeline, tabs, footer];
   if (d.paused === true) {
@@ -1140,7 +1139,6 @@ function pauseUiRefresh() {
 }
 function setPointerPaused(value) {
   pointerPaused = value;
-  if (!value) refreshPausedUntil = 0;
   updateRefreshStatus();
 }
 function armUiPause() {
@@ -1177,6 +1175,7 @@ async function refreshData() {
     currentDataText = text;
     window.AGENT_ACTIVITY_DATA = data;
     render();
+    tick();
   } catch (_) {
     if (!currentDataText) document.getElementById("root").textContent = "Could not load ./data.js";
   } finally {
