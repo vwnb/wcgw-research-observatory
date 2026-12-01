@@ -34,6 +34,8 @@ test("bundled view serves the dashboard and data.js on loopback", async () => {
     assert.match(html, /let pointerPaused = false;/);
     assert.match(html, /function uiPaused\(\)/);
     assert.match(html, /function setPointerPaused\(value\)/);
+    assert.doesNotMatch(html, /if \(!value\) refreshPausedUntil = 0;/);
+    assert.match(html, /render\(\);\s+tick\(\);/);
     assert.match(html, /function armUiPause\(\)/);
     assert.match(html, /root\.addEventListener\("mouseenter"/);
     assert.match(html, /root\.addEventListener\("mouseleave"/);
@@ -98,6 +100,7 @@ test("bundled view serves the dashboard and data.js on loopback", async () => {
     assert.match(html, /src: "\/logo_naked1\.png", alt: "WCGW Software logo"/);
     assert.match(html, /href: "https:\/\/wcgw\.world", target: "_blank", rel: "noopener", text: "By WCGW Software"/);
     assert.match(html, /const children = \[header, now, gateSection\(d\.outbound\), run, map, timeline, tabs, footer\];/);
+    assert.doesNotMatch(html, /Last rewritten/);
     assert.match(html, /function byUpdatedDesc\(items\)/);
     assert.match(html, /return bTime - aTime \|\| a\.index - b\.index;/);
     assert.match(html, /const visibleResults = byUpdatedDesc\(/);
