@@ -135,6 +135,9 @@
   .node.active { border-color: var(--active); }
   .node.current.active { border-color: var(--accent); }
   .node.stale { border-color: var(--stale); opacity: 0.72; }
+  .node.dim { opacity: 0.26; }
+  .node.connected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); opacity: 1; }
+  .node.connected .node-dot { background: var(--accent); box-shadow: 0 0 7px var(--accent); }
   .node-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--stale); margin-right: 5px; }
   .node.active .node-dot { background: var(--active); box-shadow: 0 0 7px var(--active); }
   .node.idle .node-dot { background: var(--idle); box-shadow: 0 0 7px var(--idle); }
@@ -639,10 +642,24 @@ function fitMapNodes(sourceNodes) {
 }
 function setMapLineFocus(map, key) {
   if (!map || !map.querySelectorAll) return;
+  const related = new Set();
+  if (key) related.add(key);
   map.querySelectorAll(".map-lines line").forEach(line => {
-    const connected = Boolean(key) && (line.getAttribute("data-from") === key || line.getAttribute("data-to") === key);
+    const from = line.getAttribute("data-from");
+    const to = line.getAttribute("data-to");
+    const connected = Boolean(key) && (from === key || to === key);
     line.classList.toggle("highlight", connected);
     line.classList.toggle("dim", Boolean(key) && !connected);
+    if (connected) {
+      related.add(from);
+      related.add(to);
+    }
+  });
+  map.querySelectorAll(".node").forEach(node => {
+    const nodeKey = node.getAttribute("data-node-key");
+    const inGroup = Boolean(key) && related.has(nodeKey);
+    node.classList.toggle("connected", inGroup && nodeKey !== key);
+    node.classList.toggle("dim", Boolean(key) && !inGroup);
   });
 }
 function armMapHighlights(map) {
@@ -1084,7 +1101,7 @@ function render() {
     make("div", { className: "map", style: "--map-height:" + graphRelativeMapHeight(visibleNodes) + "px;" }, svg, ...nodes),
     legend,
     hideStale ? hiddenStaleNote(stale.map) : null,
-    make("p", { className: "small", text: "Dashed frames and C badges group deterministic coordinate-based clusters into padded blocks that wrap left to right, top to bottom; nodes wrap the same way, edges still follow stored links, and hovering or focusing a node highlights its edges." }),
+    make("p", { className: "small", text: "Dashed frames and C badges group deterministic coordinate-based clusters into padded blocks that wrap left to right, top to bottom; nodes wrap the same way, edges still follow stored links, and hovering or focusing a node highlights its edges and connected nodes." }),
     mapEdges.inferredCount ? make("p", { className: "small", text: "Dashed edges are inferred links; the data has no direct edge between those nodes." }) : null,
     make("p", { className: "small", text: d.map.legend })
   );

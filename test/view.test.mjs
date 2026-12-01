@@ -80,8 +80,13 @@ test("bundled view serves the dashboard and data.js on loopback", async () => {
     assert.match(html, /svg\.style\.width = contentWidth \+ "px";/);
     assert.match(html, /\.map-lines line\.highlight/);
     assert.match(html, /\.map-lines line\.dim/);
+    assert.match(html, /\.node\.connected/);
+    assert.match(html, /\.node\.dim/);
     assert.match(html, /function setMapLineFocus\(map, key\)/);
     assert.match(html, /function armMapHighlights\(map\)/);
+    assert.match(html, /const related = new Set\(\);/);
+    assert.match(html, /related\.add\(from\);/);
+    assert.match(html, /node\.classList\.toggle\("connected"/);
     assert.match(html, /"data-node-key": item\.x \+ "," \+ item\.y/);
     assert.match(html, /"data-from": edge\.x1 \+ "," \+ edge\.y1/);
     assert.match(html, /armMapHighlights\(root\.querySelector\("\.map"\)\);/);
@@ -94,7 +99,7 @@ test("bundled view serves the dashboard and data.js on loopback", async () => {
     assert.match(html, /className: "cluster-legend-swatch"/);
     assert.match(html, /Thread map — k-means layout/);
     assert.match(html, /Dashed frames and C badges group deterministic coordinate-based clusters into padded blocks that wrap left to right, top to bottom/);
-    assert.match(html, /hovering or focusing a node highlights its edges/);
+    assert.match(html, /hovering or focusing a node highlights its edges and connected nodes/);
     assert.match(html, /--map-height:/);
     assert.match(html, /className: "header-brand"/);
     assert.match(html, /src: "\/logo_naked1\.png", alt: "WCGW Software logo"/);
